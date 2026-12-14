@@ -1,0 +1,539 @@
+(() => {
+  'use strict'
+  const $ = id => document.getElementById(id)
+  const all = selector => Array.from(document.querySelectorAll(selector))
+  const identity = () => ({ dx:0, dy:0, scale:1, angle:0 })
+  const number = n => n.toLocaleString('zh-CN')
+  const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))
+  const view = new Viewport({ changed: masksChanged })
+  const generation = new Generation(installGenerated, notify)
+  const ranges = all('input[type=range]')
+  const buttons = all('[data-view]')
+  const transformFields = ['dx','dy','scale','angle']
+  let doc, previousRound, timer, paintTimer, dirty = false, busy = false, fileTarget = 'base'
+  document.body.classList.toggle('desktop', !!window.desktop)
+
+  function setDirty(value) {
+    dirty = value
+    $('dirty').hidden = !dirty
+    window.desktop?.modified(value)
+  }
+  function modified(value = true) {
+    doc.touched = value
+    setDirty(value)
+  }
+  function notify(text, error = false, delay = 3200) {
+    clearTimeout(timer)
+    $('toast').textContent = text
+    $('toast').classList.toggle('error', error)
+    $('toast').hidden = !text
+    if (delay) timer = setTimeout(() => { $('toast').hidden = true }, delay)
+  }
+  async function run(text, fn) {
+    if (busy || view.drag) return
+    busy = true
+    document.body.classList.add('busy')
+    notify(text, false, 0)
+    try {
+      await nextFrame()
+      const message = await fn()
+      notify(message || '')
+    } catch (error) {
+      console.error(error)
+      notify(error.message || '操作失败，请重试', true, 5500)
+    } finally {
+      busy = false
+      document.body.classList.remove('busy')
+    }
+  }
+  function canReplace(goingBack = false) {
+    // A new round can inherit unsaved pixels before it has any edits of its own.
+    if (!dirty || (goingBack && !doc.touched)) return true
+    const dialog = $('confirm')
+    dialog.querySelector('h2').textContent = goingBack ? '返回上一轮？' : '替换当前图片？'
+    dialog.querySelector('p').textContent = goingBack ?
+      '本轮还有未导出的修改。返回后会放弃本轮修改并恢复上一轮的选区和候选图。' :
+      '还有未导出的修改。继续后无法恢复当前的合成结果。'
+    dialog.querySelector('[value=replace]').textContent = goingBack ? '放弃本轮并返回' : '放弃修改并替换'
+    dialog.returnValue = 'cancel'
+    dialog.showModal()
+    return new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'replace'), { once:true }))
+  }
+  function thumbnail(key) {
+    const node = $(key), image = doc[key]
+    const c = node.querySelector('canvas'), ctx = c.getContext('2d')
+    ctx.clearRect(0, 0, c.width, c.height)
+    node.classList.toggle('empty', !image)
+    if (image) {
+      const src = new OffscreenCanvas(image.width, image.height)
+      src.getContext('2d').putImageData(image, 0, 0)
+      const scale = Math.max(c.width/image.width, c.height/image.height)
+      const w = image.width*scale, h = image.height*scale
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(src, (c.width-w)/2, (c.height-h)/2, w, h)
+      src.width = 0
+    } else {
+      ctx.strokeStyle = '#c2f570'
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.moveTo(47,44); ctx.lineTo(77,44); ctx.moveTo(62,29); ctx.lineTo(62,59)
+      ctx.stroke()
+    }
+    node.querySelector('strong').textContent = key === 'base' ?
+      (doc.round > 1 ? '原图 · 上轮合成' : '原图') : image ? 'AI 生成图' : '选择 AI 生成图'
+    const caption = node.querySelector('small')
+    caption.textContent = doc[key + 'Name'] || '点击选择或拖入图片'
+    caption.title = caption.textContent
+  }
+  function setTool(tool, show = true) {
+    if (view.drag) return
+    view.tool = tool
+    all('button[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool))
+    if (show && tool !== 'hand') {
+      view.overlay = true
+      setMode('result')
+    } else view.refreshCursor()
+  }
+  function refreshView() {
+    buttons.forEach(b => {
+      b.disabled = !doc.candidate && !['base','result'].includes(b.dataset.view)
+      b.setAttribute('aria-pressed', b.dataset.view === view.mode)
+    })
+    const hint = $('hint')
+    hint.textContent = $('ghost').checked ? '半透明对位预览 · 仅用于微调' :
+      view.mode === 'diff' ? '亮绿色为合成图中发生变化的像素' :
+      doc.round > 1 && !doc.candidate && !doc.stats.selected ? '已保留上轮效果，涂抹或框选下一处' :
+      !doc.candidate && !doc.stats.selected ? '先涂抹或框选要修改的区域，也可导入已有 AI 图' :
+      !doc.candidate ? '点击「AI 生成」描述修改要求，或导入已有 AI 图' :
+      view.mode === 'result' && !doc.stats.selected ? '用画笔涂抹或框选允许修改的区域' : ''
+    hint.hidden = !hint.textContent
+    view.paint()
+  }
+  function setMode(mode) {
+    if (view.drag || (!doc.candidate && !['base','result'].includes(mode))) return
+    view.mode = mode
+    $('ghost').checked = false
+    refreshView()
+  }
+  function slide(node) {
+    const value = +node.value
+    node.style.setProperty('--pct', (value - node.min) / (node.max - node.min) * 100 + '%')
+    node.previousElementSibling.value = value + (node.id === 'opacity' ? '%' : ' px')
+  }
+  function presets() {
+    $('opacity').value = 100
+    $('feather').value = Math.min(8, Math.round(Math.min(doc.base.width, doc.base.height) / 80))
+    ranges.forEach(slide)
+  }
+  function canContinue(stats) {
+    return !!doc.candidate && !!stats.selected && !stats.outside
+  }
+  function canExport(stats) {
+    return canContinue(stats) || (doc.round > 1 && !stats.outside)
+  }
+  function grade(stats) {
+    const { changed, outside, selected } = stats
+    $('outside').textContent = number(outside) + ' 像素'
+    $('changed').textContent = number(changed) + ' 像素'
+    $('verifyStatus').textContent = outside ? '异常' : !doc.candidate ? '待生成' : selected ? '通过' : '待选择'
+    document.querySelector('.verify').classList.toggle('failed', !!outside)
+    $('export').disabled = !canExport(stats)
+    $('continueEdit').disabled = !canContinue(stats)
+    $('continueEdit').title = canContinue(stats) ? '用合成图开始下一轮，清空选区和保护区 (Ctrl+Enter)' :
+      outside ? '选区外出现变化，无法继续' : '请先选择修改区并生成或导入 AI 图'
+    $('codex').disabled = !selected || !window.desktop
+    $('codex').title = !selected ? '先画出修改区，再用 AI 生成' :
+      window.desktop ? '用 Codex 或 API 局部重绘 (Ctrl+G)' : '请在叠像桌面版中使用 AI 生成'
+  }
+  function compose() {
+    clearTimeout(paintTimer)
+    paintTimer = null
+    const { base, warp, edit, protect } = doc
+    $('toneControl').hidden = !doc.generated
+    if (doc.generated && $('preserveTone').checked) {
+      doc.weights ??= EditPatch.changeWeights(base,warp.image,doc.generated.box)
+    } else doc.weights = null
+    const stats = warp ? ImageComposite.compose(base, warp.image, edit, protect, {
+      feather: +$('feather').value, opacity: +$('opacity').value / 100, coverage: warp.coverage,
+      changeWeights:doc.weights
+    }) : ImageComposite.inspect(base, base, edit, protect)
+    doc.result = warp ? new ImageData(stats.data, base.width, base.height) : base
+    doc.stats = stats
+    grade(stats)
+    $('undo').disabled = !doc.history.canUndo
+    $('redo').disabled = !doc.history.canRedo
+    const percentage = n => n > 0 && n < edit.length * .0005 ? '<0.1%' : +(n / edit.length * 100).toFixed(1) + '%'
+    $('area').textContent = percentage(stats.selected)
+    $('protected').textContent = percentage(doc.protected)
+    $('clear').disabled = !stats.selected && !doc.protected
+    refreshView()
+  }
+  function masksChanged() {
+    modified()
+    let count = 0
+    for (const value of doc.protect) if (value) count++
+    doc.protected = count
+    view.overlay = true
+    $('ghost').checked = false
+    view.mode = 'result'
+    compose()
+  }
+  function command(name) {
+    if (busy || view.drag) return
+    const history = doc.history
+    if (name === 'undo' || name === 'redo') {
+      if (history[name]()) masksChanged()
+    } else {
+      history.begin()
+      if (name === 'all') history.fill()
+      else history.clear('all')
+      if (history.commit()) masksChanged()
+    }
+  }
+  function setTransform(transform, label, warning = '') {
+    doc.alignment = transform
+    doc.weights = null
+    let colorMatched = false
+    if (doc.generated) {
+      const { patch,box,source,region } = doc.generated
+      const { image,coverage } = Imaging.transform(patch,transform)
+      const corrected = EditPatch.matchColor(source,image,region,coverage)
+      colorMatched = corrected !== image
+      const full = corrected === patch ? doc.candidate : EditPatch.place(doc.base,corrected,box,coverage)
+      doc.warp = {image:full,coverage:null}
+    } else doc.warp = doc.candidate ? Imaging.transform(doc.candidate, transform) : null
+    if (doc.generated?.reframed && !warning) warning = '生成图比例有变化，已居中裁剪，请检查对齐。'
+    doc.alignmentLabel = label
+    doc.warning = warning
+    for (const key of transformFields) {
+      const field = $(key)
+      const value = key === 'scale' ? transform.scale * 100 : transform[key]
+      field.value = +value.toFixed(4)
+    }
+    const { dx, dy, angle, scale } = transform
+    const status = $('alignInfo')
+    status.className = warning ? 'warn' : label ? 'ok' : ''
+    const summary = label + (colorMatched ? ' · 已校色' : '')
+    status.textContent = warning || (label ? summary + '  ·  X ' + +dx.toFixed(1) + ' px  /  Y ' + +dy.toFixed(1) + ' px' : '支持 PNG、JPEG 和 WebP')
+    status.title = '缩放 ' + +(scale*100).toFixed(3) + '% · 旋转 ' + angle + '°'
+    compose()
+  }
+  function adjust(open) {
+    $('manual').hidden = !open
+    $('adjust').setAttribute('aria-expanded', open)
+    if (!open) $('ghost').checked = false
+  }
+  async function autoAlign(importing = false) {
+    $('alignInfo').textContent = '正在匹配选区外的特征…'
+    let t
+    try {
+      if (doc.generated) {
+        const {source,patch,box} = doc.generated
+        t = await Imaging.estimate(source,patch,EditPatch.selection(doc.edit,doc.protect,doc.base.width,box))
+        t = EditPatch.registration(t,box)
+      } else t = await Imaging.estimate(doc.base, doc.candidate, doc.edit)
+    } catch (error) {
+      console.error(error)
+      t = { ok:false, reason:'无法自动对齐，请手动微调' }
+    }
+    if (!importing && t.ok) modified()
+    setTransform(t.ok ? t : doc.alignment, '已对齐', t.ok ? '' : t.reason)
+    if (!t.ok) adjust(true)
+    return t.ok ? '已完成自动对齐' : t.reason
+  }
+  function snapshot() {
+    const {candidate,candidateName,generated,alignment,alignmentLabel,warning} = doc
+    return {candidate,candidateName,generated,alignment,alignmentLabel,warning,overlay:view.overlay,
+      preserveTone:$('preserveTone').checked}
+  }
+  function candidateControls() {
+    $('previousCandidate').hidden = !doc.previous
+    $('previousCandidate').textContent = doc.previous?.candidate ? '切换到上一版' : '恢复到生成前'
+    $('align').disabled = $('adjust').disabled = !doc.candidate
+    thumbnail('candidate')
+  }
+  function switchCandidate(next) {
+    const previous = snapshot()
+    Object.assign(doc,next)
+    doc.previous = previous
+    candidateControls()
+    view.mode = 'result'
+    view.overlay = next.overlay
+    $('preserveTone').checked = next.preserveTone
+    adjust(false)
+    setTransform(next.alignment,next.alignmentLabel,next.warning)
+    modified()
+  }
+  function installGenerated(generated, t) {
+    t = EditPatch.registration(t,generated.box)
+    const candidate = EditPatch.place(doc.base, generated.patch, generated.box)
+    const count = (doc.generationCount || 0) + 1
+    switchCandidate({
+      candidate, generated, candidateName:generated.provider + ' · 第 ' + count + ' 版.png',
+      preserveTone: false,
+      alignment:t?.ok ? t : identity(), alignmentLabel:'局部已对齐',
+      warning:t?.ok ? '' : '已按原坐标贴回，匹配不足，可手动微调。', overlay:false
+    })
+    doc.generationCount = count
+    notify('已合成。点「继续编辑」可保留效果，再改下一处')
+  }
+  function makeDocument({ base, candidate = null, baseName, candidateName = '', sample = false, round = 1,
+    edit = new Uint8Array(base.width*base.height), protect = new Uint8Array(edit.length), alignment = identity() }) {
+    const { width, height } = base
+    return { base, candidate, edit, protect, baseName, candidateName, sample, round, protected:0, alignment,
+      alignmentLabel:sample ? '已对齐' : '', touched:false,
+      history: new MaskHistory(width, height, edit, protect) }
+  }
+  function roundBadge() {
+    $('sample').hidden = !doc.sample && doc.round === 1
+    $('sample').textContent = doc.round > 1 ? '第 ' + doc.round + ' 轮' : '示例'
+    $('backRound').hidden = !previousRound
+  }
+  function activate(next, restore = null) {
+    doc = next
+    const { width, height } = doc.base
+    const keepPosition = !!restore || doc.round > 1
+    view.load(doc, keepPosition)
+    $('prompt').value = restore?.prompt ?? ''
+    $('preserveTone').checked = restore?.preserveTone ?? false
+    roundBadge()
+    $('name').textContent = doc.baseName.replace(/\.[^.]+$/, '')
+    $('dimensions').textContent = width + ' × ' + height + ' px'
+    if (!keepPosition) $('size').value = Math.max(1, Math.min(500, Math.round(Math.min(width,height)/10)))
+    $('dx').min = -width; $('dx').max = width
+    $('dy').min = -height; $('dy').max = height
+    if (restore) {
+      Object.assign(view, restore.viewport)
+      view.fitting ? view.fit() : view.layout()
+      for (const field of ranges) {
+        field.value = restore.sliders[field.id]
+        slide(field)
+      }
+    } else presets()
+    adjust(!!restore?.manual)
+    $('ghost').checked = !!restore?.ghost
+    thumbnail('base')
+    candidateControls()
+    setTool(restore?.tool ?? 'edit', false)
+    setTransform(doc.alignment, doc.alignmentLabel, doc.warning)
+    setDirty(restore?.dirty ?? previousRound?.dirty ?? false)
+  }
+  function project(input) {
+    const next = makeDocument(input)
+    previousRound = null
+    activate(next)
+  }
+  function rememberRound() {
+    // Never retain a chain of full-resolution documents or recomputable rasters.
+    const { warp, weights, result, stats, ...data } = doc
+    const { x, y, z, fitting, mode, overlay, division } = view
+    return {
+      data, dirty, tool:view.tool, viewport:{ x, y, z, fitting, mode, overlay, division },
+      sliders:Object.fromEntries(ranges.map(field => [field.id, field.value])),
+      prompt:$('prompt').value, preserveTone:$('preserveTone').checked,
+      manual:!$('manual').hidden, ghost:$('ghost').checked
+    }
+  }
+  function checkedResult() {
+    if (paintTimer) compose()
+    const { base, result, edit, protect } = doc
+    const check = ImageComposite.inspect(base, result, edit, protect)
+    grade(check)
+    if (check.outside) throw new Error('选区外或保护区出现变化，已阻止使用此结果')
+    return check
+  }
+  function continueEdit() {
+    if (!canContinue(checkedResult())) throw new Error('请先选择修改区并生成或导入 AI 图')
+    // Compositing allocates new RGBA bytes. Keep them directly, including
+    // transparent colors that a canvas readback would lose.
+    const next = makeDocument({base:doc.result, baseName:doc.baseName, round:doc.round + 1})
+    previousRound = rememberRound()
+    activate(next)
+    return '第 ' + doc.round + ' 轮 · 已用合成图作为原图，请重新选区'
+  }
+  function backRound() {
+    const restore = previousRound
+    previousRound = null
+    activate(restore.data, restore)
+    return '已返回第 ' + doc.round + ' 轮'
+  }
+  function example() {
+    project({ ...ImageDemo.create(), baseName:'海岸灯塔.png', candidateName:'红色灯塔.png', sample:true })
+  }
+  function choose(target) {
+    fileTarget = target
+    $('files').value = ''
+    $('files').click()
+  }
+  async function importFiles(files, target) {
+    if (!files.length || busy || view.drag || document.querySelector('dialog[open]')) return
+    if (files.length > 2) return notify('一次最多导入两张图片', true)
+    if (files.length === 2) target = 'base'
+    if ((target === 'base' || doc.candidate) && !await canReplace()) return
+    run('正在加载图片…', async () => {
+      const original = target === 'base' ? await Imaging.decode(files[0]) : doc.base
+      const extra = files[target === 'base' ? 1 : 0]
+      const candidate = extra ? Imaging.normalize(await Imaging.decode(extra), original.width, original.height) : null
+      if (target === 'base') {
+        project({ base:original, candidate, baseName:files[0].name, candidateName:extra?.name })
+      } else {
+        doc.candidate = candidate
+        doc.candidateName = extra.name
+        doc.generated = doc.previous = null
+        doc.alignment = identity()
+        doc.sample = false
+        if (doc.round > 1) modified()
+        roundBadge()
+        candidateControls()
+        adjust(false)
+        view.mode = 'result'
+        view.overlay = false
+        setTransform(doc.alignment, '')
+      }
+      if (candidate) {
+        notify('正在自动对齐…', false, 0)
+        return autoAlign(true)
+      }
+    })
+  }
+  async function save() {
+    const check = checkedResult()
+    if (!canExport(check)) throw new Error('请先导入 AI 图并画出修改区')
+    const png = await ImagePng.encode(doc.result)
+    const name = ($('name').textContent || '图片') + (doc.round > 1 ? '-第' + doc.round + '轮' : '')
+    let saved
+    if (window.desktop) {
+      saved = await window.desktop.save(name, new Uint8Array(await png.arrayBuffer()))
+      if (!saved) return
+    } else {
+      const a = document.createElement('a')
+      a.download = saved = name + '-合成.png'
+      a.href = URL.createObjectURL(png)
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+    }
+    if (previousRound && !check.changed) previousRound.dirty = false
+    modified(false)
+    return '已导出 ' + saved
+  }
+
+  $('open').onclick = $('base').onclick = () => choose('base')
+  $('codex').onclick = () => {
+    if (busy || view.drag || !doc.stats.selected) return
+    try { generation.open(doc) } catch (err) { notify(err.message,true) }
+  }
+  $('previousCandidate').onclick = () => { if (doc.previous) switchCandidate(doc.previous) }
+  $('continueEdit').onclick = () => run('正在校验合成图…', continueEdit)
+  $('backRound').onclick = async () => {
+    if (!previousRound || busy || view.drag || !await canReplace(true)) return
+    run('正在恢复上一轮…', backRound)
+  }
+  $('candidate').onclick = () => choose('candidate')
+  $('files').onchange = e => importFiles([...e.target.files], fileTarget)
+  $('example').onclick = async () => { if (await canReplace()) run('正在载入示例…', example) }
+  $('export').onclick = () => run('正在校验与导出…', save)
+  $('align').onclick = () => run('正在自动对齐…', () => autoAlign())
+  $('adjust').onclick = () => { adjust($('manual').hidden); refreshView() }
+  $('ghost').onchange = refreshView
+  $('reset').onclick = () => { modified(); setTransform(identity(), '原始位置') }
+  transformFields.forEach(key => {
+    const field = $(key)
+    field.onchange = () => {
+      const value = Math.max(+field.min, Math.min(+field.max, field.valueAsNumber))
+      if (!Number.isFinite(value)) {
+        field.value = doc.alignment[key] * (key === 'scale' ? 100 : 1)
+        return
+      }
+      modified()
+      setTransform({ ...doc.alignment, [key]: key === 'scale' ? value / 100 : value }, '手动对齐')
+    }
+  })
+  ranges.forEach(input => {
+    input.oninput = () => {
+      slide(input)
+      if (input.id === 'size') return view.refreshCursor()
+      modified()
+      clearTimeout(paintTimer)
+      paintTimer = setTimeout(compose, doc.edit.length > 4000000 ? 110 : 35)
+    }
+  })
+  $('blendReset').onclick = () => { presets(); $('preserveTone').checked = false; modified(); compose() }
+  $('preserveTone').onchange = () => { modified(); compose() }
+  $('guide').onclick = $('help').onclick = () => $('keys').showModal()
+  document.querySelector('[data-close]').onclick = () => $('keys').close()
+  all('[data-tool],[data-action]').forEach(b => b.onclick = () => setTool(b.dataset.tool || b.dataset.action))
+  buttons.forEach(b => b.onclick = () => setMode(b.dataset.view))
+  $('overlay').onclick = () => {
+    view.overlay = $('overlay').getAttribute('aria-pressed') !== 'true'
+    setMode('result')
+  }
+  $('undo').onclick = () => command('undo')
+  $('redo').onclick = () => command('redo')
+  $('clear').onclick = () => command('clear')
+  $('selectAll').onclick = () => command('all')
+  $('plus').onclick = () => view.zoom(view.z * 1.25)
+  $('minus').onclick = () => view.zoom(view.z / 1.25)
+  $('fit').onclick = () => view.fit()
+  $('percent').onclick = () => view.zoom(1)
+
+  function dropTarget(event) {
+    const slot = event.target.closest('.file')
+    if (slot) return slot.id
+    return doc.sample || doc.candidate ? 'base' : 'candidate'
+  }
+  function stopDrop() {
+    $('drop').hidden = true
+    all('.drop-target').forEach(b => b.classList.remove('drop-target'))
+  }
+  document.ondragover = event => {
+    event.preventDefault()
+    if (busy || document.querySelector('dialog[open]') || !event.dataTransfer.types.includes('Files')) return
+    const multiple = event.dataTransfer.items.length > 1
+    const target = dropTarget(event)
+    stopDrop()
+    if (!multiple) $(target).classList.add('drop-target')
+    $('drop').textContent = multiple ? '第一张作为原图，第二张作为 AI 生成图' :
+      target === 'base' ? '松开以打开原图' : '松开以导入 AI 生成图'
+    $('drop').hidden = false
+  }
+  document.ondragleave = event => { if (!event.relatedTarget) stopDrop() }
+  document.ondrop = event => {
+    event.preventDefault()
+    stopDrop()
+    importFiles([...event.dataTransfer.files], dropTarget(event))
+  }
+  window.addEventListener('keydown', e => {
+    if (busy || document.querySelector('dialog[open]')) return
+    if (e.key === 'Escape') { view.cancel(); return }
+    if (view.drag || e.target.type === 'number') return
+    const key = e.key.toLowerCase()
+    if (e.ctrlKey || e.metaKey) {
+      const actions = { o:e.shiftKey ? 'candidate':'open', s:'export', g:'codex', enter:'continueEdit', z:e.shiftKey ? 'redo':'undo',
+        y:'redo', '0':'fit', '1':'percent', a:'selectAll', '=':'plus', '+':'plus', '-':'minus' }
+      if (actions[key]) { e.preventDefault(); $(actions[key]).click() }
+      return
+    }
+    const tool = { b:'edit', p:'protect', e:'erase', r:'rect', h:'hand' }[key]
+    if (tool) setTool(tool)
+    else if (/^[1-5]$/.test(key)) buttons[+key - 1].click()
+    else if (key === ' ') { e.preventDefault(); view.space = true; view.refreshCursor() }
+    else if (key === '\\' && !e.repeat) { view.peek = true; view.paint() }
+    else if (key === '[' || key === ']') {
+      const diameter = +$('size').value
+      $('size').value = diameter + (key === '[' ? -1 : 1) * Math.max(1, Math.round(diameter * .1))
+      slide($('size'))
+      view.refreshCursor()
+    } else {
+      const action = { m:'overlay', '?':'help', '-':'minus', '+':'plus', '=':'plus' }[key]
+      if (action) $(action).click()
+    }
+  })
+  function release() {
+    view.space = false
+    if (view.peek) { view.peek = false; view.paint() }
+    else view.refreshCursor()
+  }
+  window.addEventListener('keyup', e => { if (e.key === ' ' || e.key === '\\') release() })
+  window.addEventListener('blur', () => { view.leave(); release(); view.cancel() })
+  example()
+})()

@@ -1,0 +1,79 @@
+# 叠像 · 项目交接
+
+公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
+
+## 2026-12-14 · Windows 0.5.2 与 Android 1.1.2
+
+- 修复安卓框选后松手只剩底图的问题。拖动期间显示矩形预览，提交后立即按实际边界刷新蒙版。正向、反向及隐藏蒙版后框选均有回归测试。撤销、重做和选区合成沿用原逻辑。
+- 两端的 API 地址、密钥、模型名首次打开均为空，清除配置后也恢复为空。已有加密配置可继续使用，常规读取不会把保存过的密钥显示在输入框中。
+- 完成 84 项单元测试和三组 Electron 端到端测试。在签名 APK 中核对 19 个界面及脚本资源，用其中的文件运行触屏模拟测试。另在 Android 16 真机上验证覆盖安装、启动、示例选区的显示和撤销。未发送真实生图请求。
+
+## 模块与数据流
+
+| 目录或文件 | 职责 |
+| --- | --- |
+| `desktop/main.cjs`、`desktop/preload.cjs` | Electron 隔离窗口、本地资源、IPC、退出保护与导出 |
+| `desktop/api.cjs`、`desktop/api-settings.cjs` | 兼容接口、模型查询、错误过滤和本机加密配置 |
+| `desktop/codex.cjs`、`desktop/codex-process.cjs` | Windows 上可选的本机 Codex 连接、临时输入、进度与取消 |
+| `index.html`、`style.css`、`js/editor.js`、`js/viewport.js` | 桌面编辑器、候选图、画布交互与轮次管理 |
+| `mobile/` | 触屏界面、手势、选区显示、局部重绘、原生通信与分块导出 |
+| `android/src/local/pixellock/mobile/` | Android WebView 本地资源、文件选择器、HTTPS 请求和 Android Keystore |
+| `js/generation.js`、`js/api-settings.js`、`js/sketch.js` | 桌面生成流程、共用 API 设置和对位草稿画布 |
+| `js/imaging.js`、`js/patch.js` | 图片解码、裁剪、蒙版转换、生成图回贴及局部校色 |
+| `js/align-worker.js`、`js/alignment.js` | 排除选区后估计位移、旋转及等比缩放 |
+| `js/masks.js`、`js/composite.js`、`js/png.js` | 双蒙版、撤销重做、向内羽化、像素校验和 RGBA 导出 |
+
+### 合成约束
+
+- 每轮以解码后的 8 位 RGBA 底图为准。仅允许修改蒙版非零且保护蒙版为零的区域。候选图未覆盖的位置使用底图。导出前再次检查所有通道，选区外或保护区发生变化时阻止保存。
+- 「继续编辑」以合成结果开始下一轮，清空选区并保留紧邻的上一轮。重绘同一轮时从该轮底图取样。手绘草稿、预览和蒙版颜色不会直接合入导出图。
+- 配准可以修正平移、旋转和等比缩放。无法保证校正非刚性变形或透视变化。校色只在存在可靠的邻近参考像素时生效。选区外像素校验无法衡量选区内部的纹理质量。
+- 桌面输入最长边 16,384 像素，总量不超过 2,400 万像素。手机超过 600 万像素或单边 8192 像素时，需确认等比缩小后再编辑、导出。原始文件不被覆盖。
+
+### 生成与隐私
+
+- 上传的裁剪图和可选参考图最长边各为 1536 像素。参考图重新编码为 PNG，透明像素中隐藏的颜色清零。手绘草稿必须与裁剪图同尺寸。启动生成前显示发送预览，保护区锁住写入，但其内容仍可能出现在裁剪图里。
+- 基础地址使用 `/images/edits`。有参考图时按顺序传两项 `image[]`，透明 PNG 蒙版对应第一张裁剪图。完整 `/images/generations` 地址使用 JSON 传递裁剪图、可选参考图、选区坐标及必要的黑白选区图。服务须支持相应格式和输入数量。
+- 客户端接收 `data[0].b64_json` 或 PNG、JPEG、WebP 图片字节，不自动下载响应中的外部 URL。服务失败时不自动重试。只显示受支持的错误码、HTTP 状态和本地提示。
+- 模型列表只反映可见性。配置地址和密钥一起加密保存，地址改变需重新填写密钥。点击小眼睛可短暂查看密钥，15 秒、失焦或退出设置后自动遮挡。
+- 不提交生产凭据、用户图片、设备配置、测试目录或私有签名文件。测试使用模拟凭据与本地响应。
+
+## 开发和测试
+
+在 Windows 和 Node.js 24 环境中，从仓库根目录执行以下命令。Electron 和 electron-builder 版本由锁文件固定。
+
+```powershell
+npm ci
+npm start
+npm test
+npm run test:desktop
+npm run test:mobile
+```
+
+如果 Electron 运行文件缺失，可运行 `node node_modules/electron/install.js`。移动端测试使用 Playwright，支持通过 `PIXELLOCK_CHROMIUM` 指定浏览器可执行文件。默认查找本机 Playwright Chromium 和 Microsoft Edge。设置 `PIXELLOCK_ASSETS` 时可以用 APK 解压后的 assets 目录验证实际打包资源。模拟器测试不能代替原生文件选择器、密钥库和系统网络的真机验证。
+
+### Windows 安装包
+
+```powershell
+npm run build -- --publish never --config.electronDist=node_modules/electron/dist
+```
+
+输出在 `dist/`。桌面版本号在 `package.json` 和 `package-lock.json` 中保持一致。
+
+### Android 安装包
+
+准备 JDK 17 或以上、Android SDK 36 和 Build Tools 36.0.0。在 PowerShell 中设置 `JAVA_HOME`、`ANDROID_HOME` 和 `PIXELLOCK_SIGNING_DIR`，或为脚本提供 `-Jdk`、`-Sdk`、`-SigningDir`。签名目录应位于仓库外。
+
+第一次创建独立的签名身份时，使用尚不存在的签名目录并执行以下命令。
+
+```powershell
+.\android\build.ps1 -InitializeSigning
+```
+
+后续版本在 `android/AndroidManifest.xml` 更新 versionName 并递增 versionCode，复用已有签名目录。
+
+```powershell
+.\android\build.ps1
+```
+
+脚本使用本机 Android 工具链编译 Java、打包资源、对齐并签名，同时核验签名。安装包位于 `dist/`。应用 ID 为 `local.pixellock.mobile`，最低 SDK 26，目标 SDK 36。只有相同签名身份的安装包才能直接覆盖更新。签名密码由创建签名时的 Windows 用户通过 DPAPI 保护。

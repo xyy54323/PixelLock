@@ -1,0 +1,49 @@
+{
+  "name": "pixellock",
+  "productName": "叠像",
+  "version": "0.5.2",
+  "description": "原图保护与局部合成桌面编辑器",
+  "author": "PixelLock",
+  "private": true,
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.cjs",
+    "test:desktop": "node tests/desktop.cjs && node tests/codex-desktop.cjs && node tests/api-desktop.cjs",
+    "test:mobile": "node tests/mobile.cjs",
+    "build": "electron-builder --win nsis --x64",
+    "pack": "electron-builder --win dir --x64"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.60.0"
+  },
+  "build": {
+    "appId": "local.pixellock.editor",
+    "executableName": "PixelLock",
+    "asar": true,
+    "files": [
+      "desktop/**/*",
+      "index.html",
+      "style.css",
+      "sketch.css",
+      "assets/**/*",
+      "js/**/*"
+    ],
+    "win": {
+      "icon": "assets/app.ico",
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "PixelLock-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "runAfterFinish": false
+    }
+  }
+}

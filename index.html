@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>叠像 · PixelLock</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="sketch.css">
+  <script defer src="js/icons.js"></script>
+  <script defer src="js/masks.js"></script>
+  <script defer src="js/composite.js"></script>
+  <script defer src="js/png.js"></script>
+  <script defer src="js/demo.js"></script>
+  <script defer src="js/imaging.js"></script>
+  <script defer src="js/patch.js"></script>
+  <script defer src="js/api-settings.js"></script>
+  <script defer src="js/sketch.js"></script>
+  <script defer src="js/generation.js"></script>
+  <script defer src="js/viewport.js"></script>
+  <script defer src="js/editor.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="assets/mark.svg" alt="">叠像</div>
+    <i class="divider"></i>
+    <div class="doc"><span id="name">海岸灯塔</span><small id="sample">示例</small><span id="dirty" hidden>●</span></div>
+    <div class="grow"></div>
+    <button id="help" class="icon" title="操作指南与快捷键 (?)" aria-label="操作指南与快捷键" data-icon="keyboard"></button>
+    <button id="open" class="outline" data-icon="folder" title="打开新的原图 (Ctrl+O)">打开原图</button>
+    <button id="codex" class="outline" data-icon="spark" title="用 Codex 或 API 局部重绘 (Ctrl+G)">AI 生成</button>
+    <button id="continueEdit" class="outline" data-icon="layers" title="用合成图开始下一轮，清空选区和保护区 (Ctrl+Enter)" disabled>继续编辑</button>
+    <button id="export" class="primary" data-icon="download" title="保存合成结果 (Ctrl+S)">导出 PNG</button>
+  </header>
+  <nav aria-label="编辑工具">
+    <button data-tool="edit" data-icon="brush" title="修改画笔 (B)">修改</button>
+    <button data-tool="protect" data-icon="shield" title="保护画笔 (P)">保护</button>
+    <button data-tool="erase" data-icon="erase" title="擦除两种蒙版 (E)">擦除</button>
+    <button data-tool="rect" data-icon="rect" title="矩形选区 (R)">框选</button>
+    <i></i>
+    <button data-tool="hand" data-icon="hand" title="平移 (H)，或按住空格拖动">抓手</button>
+    <div class="grow"></div>
+    <button id="apiSettings" data-icon="tune" title="配置 OpenAI 兼容接口" hidden>API</button>
+    <button id="guide" data-icon="help" title="使用帮助 (?)">帮助</button>
+  </nav>
+  <main>
+    <div class="toolbar">
+      <div class="row">
+        <button id="undo" class="icon" data-icon="undo" title="撤销蒙版 (Ctrl+Z)" aria-label="撤销蒙版"></button>
+        <button id="redo" class="icon" data-icon="redo" title="重做蒙版 (Ctrl+Shift+Z)" aria-label="重做蒙版"></button>
+      </div>
+      <div class="switch" role="group" aria-label="预览模式">
+        <button data-view="base" title="原图 (1)">原图</button>
+        <button data-view="candidate" title="未经对齐的候选图 (2)">AI 图</button>
+        <button data-view="result" title="合成结果 (3)">合成</button>
+        <button data-view="split" title="左右拖动对比原图和合成结果 (4)" data-icon="compare">对比</button>
+        <button data-view="diff" title="高亮合成图中实际改变的像素 (5)">差异</button>
+      </div>
+      <button id="overlay" class="subtle" data-icon="eye" title="显示或隐藏蒙版 (M)" aria-pressed="false">蒙版<kbd aria-hidden="true">M</kbd></button>
+    </div>
+    <div id="stage">
+      <div id="art">
+        <canvas id="image" aria-label="图片编辑区"></canvas>
+        <canvas id="mask" hidden></canvas>
+        <canvas id="footprint" aria-hidden="true" hidden></canvas>
+        <div id="previewRect" hidden></div>
+        <div id="split" hidden>
+          <span class="tag">原图</span><span class="tag">合成</span>
+          <div id="splitLine"><span data-icon="arrows"></span></div>
+        </div>
+      </div>
+      <div id="cursor" aria-hidden="true" hidden></div>
+      <div id="hint" hidden></div>
+      <div id="drop" hidden>松开以加载图片</div>
+    </div>
+    <footer>
+      <span id="dimensions"></span>
+      <div class="row zoom">
+        <button class="icon" id="minus" title="缩小 (-)" aria-label="缩小" data-icon="minus"></button>
+        <button id="percent" class="subtle" title="实际大小 (Ctrl+1)">100%</button>
+        <button class="icon" id="plus" title="放大 (+)" aria-label="放大" data-icon="plus"></button>
+        <i class="divider"></i>
+        <button class="icon" id="fit" data-icon="fit" title="适应窗口 (Ctrl+0)" aria-label="适应窗口"></button>
+      </div>
+      <span class="local" data-icon="lock">本地合成</span>
+    </footer>
+  </main>
+  <aside>
+    <section>
+      <div class="heading">
+        <h2>图像素材</h2>
+        <div class="row">
+          <button id="backRound" class="link" data-icon="undo" title="恢复上一轮的原图、候选图和选区，仅保留上一轮" hidden>返回上一轮</button>
+          <button id="example" class="link" title="重新载入内置灯塔示例">载入示例</button>
+        </div>
+      </div>
+      <button class="file" id="base" title="选择原图 (Ctrl+O)">
+        <canvas width="124" height="88"></canvas>
+        <span><strong>原图</strong><small></small></span><i data-icon="replace"></i>
+      </button>
+      <button class="file" id="candidate" title="选择 AI 修改后的整图 (Ctrl+Shift+O)">
+        <canvas width="124" height="88"></canvas>
+        <span><strong>AI 生成图</strong><small></small></span><i data-icon="replace"></i>
+      </button>
+      <button id="previousCandidate" class="link" data-icon="replace" hidden>切换到上一版</button>
+      <div class="row pair">
+        <button id="align" class="outline" data-icon="align">自动对齐</button>
+        <button id="adjust" class="outline" data-icon="tune" aria-expanded="false">微调</button>
+      </div>
+      <div id="alignInfo" role="status"></div>
+      <div id="manual" hidden>
+        <div class="fields">
+          <label>水平 <input type="number" id="dx" step="1"> px</label>
+          <label>垂直 <input type="number" id="dy" step="1"> px</label>
+          <label>缩放 <input type="number" id="scale" step="0.1" min="10" max="400"> %</label>
+          <label>旋转 <input type="number" id="angle" step="0.1" min="-180" max="180"> °</label>
+        </div>
+        <div class="row between">
+          <label class="tick"><input id="ghost" type="checkbox">半透明对位</label>
+          <button class="link" id="reset">还原位置</button>
+        </div>
+      </div>
+    </section>
+    <section>
+      <div class="heading">
+        <h2>选区与蒙版</h2>
+        <div class="row"><button class="link" id="selectAll">全选</button>
+        <i class="divider"></i><button class="link" id="clear" title="清空所有蒙版，可撤销">清空</button></div>
+      </div>
+      <div class="legend">
+        <button data-action="edit" title="使用修改画笔"><i></i>修改区 <small id="area"></small></button>
+        <button data-action="protect" title="使用保护画笔"><i></i>保护区 <small id="protected"></small></button>
+      </div>
+      <label class="slider">画笔大小 <output for="size"></output>
+        <input type="range" min="1" max="500" id="size" value="100" aria-label="画笔直径">
+      </label>
+    </section>
+    <section>
+      <div class="heading"><h2>融合设置</h2><button class="icon" id="blendReset" title="重置融合设置" aria-label="重置融合设置" data-icon="reset"></button></div>
+      <label class="slider">向内羽化 <output for="feather"></output>
+        <input type="range" min="0" max="100" value="8" id="feather" aria-label="向内羽化">
+      </label>
+      <label class="slider">不透明度 <output for="opacity"></output>
+        <input type="range" min="0" max="100" value="100" id="opacity" aria-label="合成不透明度">
+      </label>
+      <label id="toneControl" class="tick" hidden title="保留与原图颜色相近的像素。移除物体或补背景时建议关闭，以免残留旧轮廓。">
+        <input type="checkbox" id="preserveTone">减少轻微色差和噪点
+      </label>
+    </section>
+    <div class="grow"></div>
+    <section class="verify">
+      <div class="row"><i data-icon="verified"></i><h2>像素校验</h2><span class="grow"></span><span id="verifyStatus"></span></div>
+      <div class="between"><span>选区外及保护区变化</span><strong id="outside"></strong></div>
+      <div class="between"><span>实际修改</span><span id="changed"></span></div>
+    </section>
+  </aside>
+  <input id="files" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="generateDialog" aria-labelledby="generationTitle">
+    <div class="heading">
+      <h2 id="generationTitle" data-icon="spark">局部重绘</h2>
+      <div class="switch" role="group" aria-label="生成方式">
+        <button id="providerCodex" aria-pressed="true">Codex</button>
+        <button id="providerApi" aria-pressed="false">API</button>
+      </div>
+      <button id="closeGeneration" class="icon" data-icon="close" aria-label="关闭生成窗口"></button>
+    </div>
+    <div id="codexPanel" class="row between">
+      <div id="codexStatus" role="status">正在检测本机 Codex…</div>
+      <button id="checkCodex" class="link" data-icon="reset">重新检测</button>
+    </div>
+    <div id="apiPanel" hidden>
+      <div class="row between">
+        <div id="apiStatus" role="status"></div>
+        <button id="editApi" class="link" data-icon="tune">API 设置</button>
+      </div>
+    </div>
+    <div class="previews">
+      <figure><canvas id="sendPhoto"></canvas><figcaption>原图范围 <span id="cropSize"></span></figcaption></figure>
+      <figure><canvas id="sendMask"></canvas><figcaption>选区 · 白色允许修改</figcaption></figure>
+      <figure id="referenceBox">
+        <input id="referenceFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <button id="addReference" data-icon="plus" aria-label="添加参考图">
+          <span id="referenceAction">添加参考图</span><small>可拖入照片或草稿</small>
+        </button>
+        <canvas id="sendReference" aria-label="将发送的参考图" hidden></canvas>
+        <figcaption class="row">
+          <span id="referenceLabel" class="grow" role="status">参考图（可选）</span>
+          <button id="drawSketch" class="link">画草稿</button>
+          <button id="replaceReference" class="link" aria-label="更换参考图" hidden>更换</button>
+          <button id="removeReference" class="link" aria-label="移除参考图" hidden>移除</button>
+        </figcaption>
+      </figure>
+    </div>
+    <label for="prompt" id="promptLabel">想改什么？</label>
+    <textarea id="prompt" rows="3" maxlength="2000" placeholder="例如，把灯塔的蓝色条纹和塔顶改为翠绿色，保持原来的光影和纹理。" spellcheck="false"></textarea>
+    <p id="disclosure" class="disclosure"></p>
+    <div id="generationError" role="alert" hidden></div>
+    <div class="row between generationActions">
+      <span id="generationProgress" role="status">结果将作为新候选图，可切回上一版</span>
+      <button id="generate" class="primary" data-icon="spark" disabled>开始生成</button>
+      <button id="cancelGeneration" class="outline" hidden>取消生成</button>
+    </div>
+  </dialog>
+  <dialog id="apiDialog" aria-labelledby="apiTitle">
+    <div class="heading">
+      <h2 id="apiTitle">OpenAI 兼容接口</h2>
+      <button id="closeApi" class="icon" data-icon="close" aria-label="关闭 API 设置"></button>
+    </div>
+    <form id="apiForm" autocomplete="off">
+      <label>接口地址 <small>Base URL 或完整图片接口</small>
+        <input id="apiBaseUrl" required maxlength="2048" spellcheck="false" autocapitalize="off" placeholder="填写服务地址或完整图片接口地址">
+      </label>
+      <label for="apiKey">API 密钥 <small>API Key</small></label>
+      <div class="keyField">
+        <input id="apiKey" type="password" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="粘贴密钥，无需填写 Bearer">
+        <button id="toggleApiKey" type="button" class="icon" data-icon="eye" title="显示密钥" aria-label="显示密钥" aria-pressed="false" aria-controls="apiKey" disabled></button>
+      </div>
+      <label for="apiModel">图像模型 <small>Model ID</small></label>
+      <div class="row modelEntry">
+        <input id="apiModel" required maxlength="128" spellcheck="false" autocapitalize="off" placeholder="选择或填写模型名">
+        <button id="fetchModels" type="button" class="outline" aria-controls="modelPicker" aria-expanded="false" title="查询当前接口的模型列表，不发送图片或提示词">获取模型</button>
+      </div>
+      <div id="modelPicker" hidden>
+        <div class="row">
+          <input id="modelSearch" type="search" aria-label="搜索模型" placeholder="搜索模型" spellcheck="false">
+          <span id="modelCount" role="status"></span>
+          <button id="closeModels" type="button" class="icon" data-icon="close" aria-label="收起模型列表"></button>
+        </div>
+        <select id="modelList" size="5" aria-label="可用模型"></select>
+      </div>
+      <p class="apiNote">列表显示可见的图像模型，不代表账号已开通。自定义名称可搜索或手填。<br><span id="endpointNote"></span></p>
+      <div class="row apiPrivacy" data-icon="lock">仅在本机加密保存，切换服务地址需重新填写密钥。</div>
+      <div id="apiError" role="alert" hidden></div>
+      <div class="row apiActions">
+        <button id="clearApi" class="link" type="button" hidden>清除配置</button>
+        <button id="confirmClearApi" class="outline" type="button" hidden>确认清除密钥与配置</button>
+        <span class="grow"></span>
+        <button id="cancelApi" class="outline" type="button">取消</button>
+        <button id="saveApi" class="primary">保存并使用</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="keys">
+    <div class="heading"><h2>操作指南</h2><button data-close class="icon" data-icon="close" aria-label="关闭"></button></div>
+    <p>打开原图并涂抹修改区，点「AI 生成」确认发送范围、输入描述。Codex 使用本机 ChatGPT 登录和额度。API 使用你配置的服务和密钥，费用由服务商收取。同一轮重绘都从本轮原图开始。</p>
+    <p>点「添加参考图」或拖入、粘贴一张照片或草稿，也可点「画草稿」直接绘制。按需补充说明，模型会参考图片替换主体或按草稿生成。关闭生成窗口后会清除参考图和草稿。</p>
+    <p>点「继续编辑」将合成图用作下一轮原图，重新选区后可再次生成或导入 AI 图。「返回上一轮」可恢复上一轮的选区和候选图，仅保留一轮。</p>
+    <p>也可直接导入已有的 AI 图，或一起拖入两张图片，第一张作为原图。自动对齐会跳过修改区，匹配不准时可用「微调」。导入、合成和导出均在本地完成。</p>
+    <p>悬停预览落笔范围。绿色为修改区，蓝色为保护区，白色虚线圈用于擦除两种蒙版。松手后保留选区显示，按 M 隐藏或显示。也可用框选指定修改区。</p>
+    <p>「差异」用亮绿色标出变化像素。导出始终保存原图尺寸的合成 PNG，不包含蒙版或预览标记。</p>
+    <div class="keylist">
+      <span>打开原图 / AI 图</span><kbd>Ctrl + O / Ctrl + Shift + O</kbd>
+      <span>AI 局部重绘</span><kbd>Ctrl + G</kbd>
+      <span>用合成图继续编辑</span><kbd>Ctrl + Enter</kbd>
+      <span>修改 / 保护 / 擦除 / 框选</span><kbd>B / P / E / R</kbd>
+      <span>平移 / 缩放</span><kbd>空格拖动 / 滚轮</kbd>
+      <span>减小 / 增大画笔</span><kbd>[ / ]</kbd>
+      <span>切换视图 / 显示蒙版</span><kbd>1 – 5 / M</kbd>
+      <span>临时查看原图</span><kbd>按住 &#92;</kbd>
+      <span>撤销 / 重做蒙版</span><kbd>Ctrl + Z / Ctrl + Shift + Z</kbd>
+      <span>适应窗口 / 实际大小</span><kbd>Ctrl + 0 / Ctrl + 1</kbd>
+      <span>导出 PNG</span><kbd>Ctrl + S</kbd>
+    </div>
+  </dialog>
+  <dialog id="confirm">
+    <h2>替换当前图片？</h2><p>还有未导出的修改。继续后无法恢复当前的合成结果。</p>
+    <form method="dialog" class="row"><button class="outline" value="cancel" autofocus>取消</button><button class="primary" value="replace">放弃修改并替换</button></form>
+  </dialog>
+</body>
+</html>
