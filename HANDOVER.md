@@ -7,6 +7,7 @@
 - 在已安装的 Windows 1.1.2 里重放示例画笔操作，确认画板截图一致，通过「AI 生成 → Codex → 开始生成」调用本机 Codex 一次。生图和合成使用正式流程，导出时自动指定 PNG 保存位置。README 使用软件实际收到并合成的结果。
 - `docs/images/balloon-before.png`、`balloon-sketch.png`、`balloon-after.png` 对应同一 592 × 676 区域，原图左上角坐标为 (45, 0)。核对发送预览与裁剪图一致，导出的 `balloon-result.png` 与合成画布一致。整图 1600 × 1000，选区 177,300 像素，实际变化 174,773 像素，选区外变化 0。
 - `balloon-send.png` 与 `balloon-editor.png` 分别记录提交前和完成后的界面。此次在线验证补充了画板开发期间的模拟测试。
+- 用 GitHub 渲染的 HTML 检查 350、390、938 像素宽度的 README。热气球对照表用四字列名，避免手机端的单字换行。
 
 ## 2026-12-14 · Windows 主画布彩色画板
 
