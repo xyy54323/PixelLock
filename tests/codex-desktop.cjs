@@ -360,37 +360,85 @@ async function exercise(app, page) {
   assert.ok(await dialog.isHidden())
   assert.ok(await page.isVisible('#mask'))
   const blank = await ink(118,850), hole = await ink(145,850), outside = await ink(65,850)
-  const picker = page.locator('#brushDialog')
-  const chooseBrush = async brush => {
-    await click('#boardPen')
+  const trigger = page.locator('#boardPen'), picker = page.locator('#brushTypes')
+  const checkMenu = async open => {
+    await picker.waitFor({state:open ? 'visible' : 'hidden'})
+    assert.equal(await trigger.getAttribute('aria-expanded'),String(open))
+    assert.equal(await page.locator('dialog[open]').count(),0)
+    assert.ok(await page.isVisible('#boardPanel'))
+  }
+  const openMenu = async () => {
+    await trigger.click()
+    await checkMenu(true)
+  }
+  const checkPreviews = async color => {
+    const previews = await picker.locator('button[data-brush] canvas').evaluateAll((canvases,rgba) => {
+      const expected = new Uint32Array(Uint8Array.from(rgba).buffer)[0]
+      const strokes = new Set()
+      for (const canvas of canvases) {
+        const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)
+        const colors = new Set(new Uint32Array(pixels.data.buffer))
+        if (colors.size === 2 && colors.has(0) && colors.has(expected)) strokes.add(canvas.toDataURL())
+      }
+      return strokes.size
+    },color)
+    assert.equal(previews,4,'all four brush previews should use the current color and distinct strokes')
+  }
+  const chooseBrush = async (brush,color) => {
+    await openMenu()
+    if (color) await checkPreviews(color)
     await picker.locator('button[data-brush='+brush+']').click()
-    await picker.waitFor({state:'hidden'})
-    assert.equal(await page.getAttribute('#boardPen','data-brush'),brush)
-    assert.equal(await page.getAttribute('#boardPen','aria-pressed'),'true')
+    await checkMenu(false)
+    assert.equal(await trigger.getAttribute('data-brush'),brush)
+    assert.equal(await trigger.getAttribute('aria-pressed'),'true')
     assert.equal(await page.getAttribute('#boardErase','aria-pressed'),'false')
   }
-  assert.equal(await page.getAttribute('#boardPen','data-brush'),'round')
-  await click('#boardPen')
-  await picker.waitFor()
-  const previews = await picker.locator('button[data-brush] canvas').evaluateAll(canvases => {
-    const strokes = new Set()
-    for (const canvas of canvases) {
-      const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)
-      if (new Set(new Uint32Array(pixels.data.buffer)).size > 1) strokes.add(canvas.toDataURL())
-    }
-    return strokes.size
-  })
-  assert.equal(previews,4,'each brush should have its own nonblank preview')
-  await click('#closeBrush')
-  await picker.waitFor({state:'hidden'})
-  assert.equal(await page.getAttribute('#boardPen','data-brush'),'round')
+  assert.equal(await trigger.getAttribute('data-brush'),'round')
+  assert.equal(await page.inputValue('#boardColor'),'#ffffff')
+  await checkMenu(false)
+  await openMenu()
+  const buttonBox = await trigger.boundingBox(), menuBox = await picker.boundingBox()
+  const center = buttonBox.x + buttonBox.width / 2
+  const gap = menuBox.y - buttonBox.y - buttonBox.height
+  assert.ok(gap >= -1 && gap <= 16 && menuBox.x <= center && center <= menuBox.x + menuBox.width,
+    'brush menu should open immediately below the pen button')
+  await checkPreviews([255,255,255,255])
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Escape')
+  await checkMenu(false)
+  assert.equal(await trigger.getAttribute('data-brush'),'round')
+  await openMenu()
+  await trigger.click()
+  await checkMenu(false)
+  await openMenu()
+  await click('#dimensions')
+  await checkMenu(false)
+  await openMenu()
+  await page.keyboard.press('Shift+Tab')
+  await checkMenu(false)
+  assert.ok(await trigger.evaluate(el => document.activeElement === el))
+  await page.keyboard.press('ArrowDown')
+  await checkMenu(true)
+  const region = await page.locator('#image').boundingBox()
+  const dabPoint = [region.x + 118 * region.width / 1600, region.y + .85 * region.height]
+  await page.mouse.click(...dabPoint)
+  await checkMenu(false)
+  assert.deepEqual(await ink(118,850),blank,'a click to dismiss the menu should leave no ink')
+  await page.mouse.click(...dabPoint)
+  assert.deepEqual(await ink(118,850),[255,255,255,255],'default ink should match the white sample')
+  await click('#undo')
+  assert.deepEqual(await ink(118,850),blank)
+  await openMenu()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await checkMenu(false)
+  assert.notEqual(await trigger.getAttribute('data-brush'),'round')
   await input('#boardSize',12)
   await input('#boardColor','#ef3567')
   const maskPixels = () => page.locator('#mask').evaluate(canvas => canvas.toDataURL())
   const clean = await maskPixels()
-  await chooseBrush('spray')
-  const region = await page.locator('#image').boundingBox()
-  await page.mouse.move(region.x + 118 * region.width / 1600, region.y + .85 * region.height)
+  await chooseBrush('spray',red)
+  await page.mouse.move(...dabPoint)
   const dab = await page.locator('#footprint').evaluate(canvas => {
     const scale = parseFloat(canvas.parentElement.style.width) / document.querySelector('#image').width
     const {width,height} = canvas
@@ -434,7 +482,7 @@ async function exercise(app, page) {
   await click('#redo')
   assert.deepEqual(await ink(145,827),blue)
   await click('#boardErase')
-  await chooseBrush('marker')
+  await chooseBrush('marker',blue)
   assert.equal(await text('#brushName'),'马克笔')
   await click('#boardErase')
   await stroke(115,121,850)

@@ -61,7 +61,8 @@
       </div>
       <button id="overlay" class="subtle" data-icon="eye" title="显示或隐藏蒙版" aria-pressed="false">蒙版<kbd aria-hidden="true"></kbd></button>
       <div class="switch" id="boardTools" role="group" aria-label="草稿工具">
-        <button id="boardPen" data-icon="pencil" aria-pressed="true" title="选择画笔" aria-haspopup="dialog" aria-controls="brushDialog"><span id="brushName">圆笔</span></button>
+        <button id="boardPen" data-icon="pencil" aria-pressed="true" title="选择画笔" aria-haspopup="menu" aria-controls="brushTypes" aria-expanded="false"><span id="brushName">圆笔</span></button>
+        <div id="brushTypes" role="menu" aria-label="选择画笔" hidden></div>
         <button id="boardErase" data-icon="erase" aria-pressed="false" title="擦除草稿">橡皮</button>
       </div>
       <button class="outline" id="boardDone" title="保留草稿并返回编辑区 (Esc)">完成绘画</button>
@@ -102,8 +103,8 @@
       <div class="between">
         <label for="boardColor">画笔颜色</label>
         <label class="colorPicker" title="自定义画笔颜色">
-          <input type="color" id="boardColor" aria-label="自定义画笔颜色" value="#ff644f">
-          <span id="boardHex">#FF644F</span>
+          <input type="color" id="boardColor" aria-label="自定义画笔颜色" value="#ffffff">
+          <span id="boardHex">#FFFFFF</span>
         </label>
       </div>
       <div id="boardPalette" role="group" aria-label="常用颜色"></div>
@@ -190,10 +191,6 @@
   </aside>
   <input id="files" type="file" accept="image/png,image/jpeg,image/webp" hidden>
   <div id="toast" role="status" hidden></div>
-  <dialog id="brushDialog" aria-labelledby="brushTitle">
-    <div class="heading"><h2 id="brushTitle">选择画笔</h2><button class="icon" id="closeBrush" data-icon="close" aria-label="关闭"></button></div>
-    <div id="brushTypes"></div>
-  </dialog>
   <dialog id="generateDialog" aria-labelledby="generationTitle">
     <div class="heading">
       <h2 id="generationTitle" data-icon="spark">局部重绘</h2>

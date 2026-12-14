@@ -64,16 +64,20 @@ body:not(.drawingBoard) :is(#boardPanel,#boardTools,#boardDone),
 #boardTool {position:relative}
 #boardTool.hasInk::after {content:"";position:absolute;right:7px;top:7px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
 #boardDone {border-color:#c2f57045;color:var(--accent)}
-#boardTools button {min-width:84px}
+#boardTools {position:relative}
+#boardTools>button {min-width:84px}
 #boardPen::after {content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 0 0 4px}
-#brushDialog {width:410px;padding:16px 20px 20px}
-#brushDialog .heading {margin:0 -5px 12px 0}
-#brushTypes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-#brushTypes button {flex-direction:column;padding:10px;gap:6px;border:1px solid #40444b;background:#191b20;border-radius:10px}
-#brushTypes button[aria-pressed=true] {color:var(--accent);border-color:var(--accent);background:#c2f5700d}
-#brushTypes canvas {display:block;width:100%;max-width:148px;height:auto;border-radius:6px}
+#boardPen[aria-expanded=true]::after {transform:rotate(225deg);margin-top:3px}
+#brushTypes {
+  position:absolute;top:calc(100% + 5px);left:3px;width:202px;padding:5px;display:grid;gap:2px;
+  border:1px solid #42464e;border-radius:11px;background:#23262b;box-shadow:0 10px 26px #0007
+}
+#brushTypes button {display:grid;grid-template-columns:90px 1fr 12px;gap:11px;padding:0 11px;height:39px;text-align:left;color:var(--text)}
+#brushTypes button:hover {background:#ffffff0e}
+#brushTypes button[aria-checked=true] {color:var(--accent);background:#c2f57014}
+#brushTypes button[aria-checked=true]::after {content:"";width:5px;height:10px;border:solid currentColor;border-width:0 1.7px 1.7px 0;transform:rotate(45deg);margin:-3px 0 0 2px}
+#brushTypes canvas {display:block;width:90px;height:auto;border-radius:5px}
 #brushTypes.lightPaper canvas {background:#dcdde0}
-#brushTypes button:hover {border-color:var(--accent)}
 #boardPanel .between, .colorPicker {display:flex;align-items:center;gap:8px}
 .colorPicker {padding:4px 9px 4px 5px;border:1px solid #444850;border-radius:7px;background:#141619;cursor:pointer;font:12px Consolas,monospace}
 .colorPicker:hover {border-color:var(--accent)}
