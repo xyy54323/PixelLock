@@ -7,6 +7,7 @@
   const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))
   const view = new Viewport({ changed: masksChanged, inkChanged })
   const generation = new Generation(installGenerated, notify)
+  const shortcuts = generation.settings.shortcuts
   const ranges = all('input[type=range]')
   const buttons = all('[data-view]')
   const transformFields = ['dx','dy','scale','angle']
@@ -92,11 +93,11 @@
     $('redo').disabled = !history.canRedo
     $('boardClear').disabled = !doc.board?.hasInk
     $('boardTool').classList.toggle('hasInk', !!doc.board?.hasInk)
-    $('boardTool').title = doc.board?.hasInk ? '继续绘制本轮草稿 (D)' : '在修改区内画彩色草稿 (D)'
-    for (const [id,label,keys] of [['undo','撤销','Ctrl+Z'],['redo','重做','Ctrl+Shift+Z']]) {
+    $('boardTool').title = shortcuts.title('board',doc.board?.hasInk ? '继续绘制本轮草稿' : '在修改区内画彩色草稿')
+    for (const [id,label] of [['undo','撤销'],['redo','重做']]) {
       const text = label + (board ? '草稿' : '蒙版')
       $(id).setAttribute('aria-label', text)
-      $(id).title = text + ' (' + keys + ')'
+      $(id).title = shortcuts.title(id,text)
     }
   }
   function inkChanged() {
@@ -184,12 +185,13 @@
     document.querySelector('.verify').classList.toggle('failed', !!outside)
     $('export').disabled = !canExport(stats)
     $('continueEdit').disabled = !canContinue(stats)
-    $('continueEdit').title = canContinue(stats) ? '用合成图开始下一轮，清空选区和保护区 (Ctrl+Enter)' :
+    $('continueEdit').title = canContinue(stats) ? shortcuts.title('continueEdit','用合成图开始下一轮，清空选区和保护区') :
       outside ? '选区外出现变化，无法继续' : '请先选择修改区并生成或导入 AI 图'
     $('codex').disabled = !selected || !window.desktop
     $('boardGenerate').disabled = $('codex').disabled
     $('codex').title = !selected ? '先画出修改区，再用 AI 生成' :
-      window.desktop ? '用 Codex 或 API 局部重绘 (Ctrl+G)' : '请在叠像桌面版中使用 AI 生成'
+      window.desktop ? shortcuts.title('codex','用 Codex 或 API 局部重绘') : '请在叠像桌面版中使用 AI 生成'
+    $('boardGenerate').title = $('codex').title
   }
   function compose() {
     clearTimeout(paintTimer)
@@ -576,47 +578,81 @@
     stopDrop()
     importFiles([...event.dataTransfer.files], dropTarget(event))
   }
+
+  const buttonAliases = {guide:'help', base:'open', boardPen:'edit', boardErase:'erase'}
+  const shortcutHints = all('button').map(button => {
+    const {tool,view,action} = button.dataset
+    const id = view ? 'view-' + view : tool || action || buttonAliases[button.id] || button.id
+    return {button,id,label:button.title || Shortcuts.labels.get(id)}
+  }).filter(({id}) => Shortcuts.defaults.has(id))
+
+  function refreshShortcuts() {
+    const pan = shortcuts.display('pan')
+    for (const {button,id,label} of shortcutHints) {
+      button.title = shortcuts.title(id,label)
+      if (id === 'hand' && pan) button.title += '，或按住' + pan + '拖动'
+    }
+    $('panTip').textContent = pan ? '按住' + pan + '可拖动画布。' : ''
+    const badge = $('overlay').querySelector('kbd')
+    badge.textContent = shortcuts.display('overlay')
+    badge.hidden = !badge.textContent || badge.textContent.length > 6
+    const list = document.querySelector('#keys .keylist')
+    list.replaceChildren()
+    for (const [id,label] of Shortcuts.items) {
+      const row = document.createElement('div')
+      const key = document.createElement('kbd')
+      row.textContent = label
+      key.textContent = shortcuts.display(id) || '未绑定'
+      row.append(key)
+      list.append(row)
+    }
+    if (doc?.stats) {
+      updateHistory()
+      grade(doc.stats)
+    }
+  }
+  shortcuts.onChange = refreshShortcuts
+  refreshShortcuts()
+
+  const tools = new Set(all('[data-tool]').map(b => b.dataset.tool))
+  const held = new Map()
   window.addEventListener('keydown', e => {
-    if (busy || document.querySelector('dialog[open]')) return
+    if (busy || document.querySelector('dialog[open]') || e.isComposing || e.defaultPrevented) return
     if (e.key === 'Escape') {
       if (view.drag) view.cancel()
       else if (view.tool === 'board') setTool('edit')
       return
     }
-    if (view.drag || e.target.type === 'number') return
-    const key = e.key.toLowerCase()
-    if (e.ctrlKey || e.metaKey) {
-      const actions = { o:e.shiftKey ? 'candidate':'open', s:'export', g:'codex', enter:'continueEdit', z:e.shiftKey ? 'redo':'undo',
-        y:'redo', '0':'fit', '1':'percent', a:'selectAll', '=':'plus', '+':'plus', '-':'minus' }
-      if (actions[key]) { e.preventDefault(); $(actions[key]).click() }
-      return
-    }
+    if (view.drag || e.target.isContentEditable || e.target.matches?.('input:not([type=range],[type=checkbox],[type=color]),textarea,select')) return
+    const id = shortcuts.action(e)
+    if (!id) return
+    e.preventDefault()
+    if (e.repeat && !['smaller','larger','plus','minus','undo','redo'].includes(id)) return
     if (view.tool === 'board') {
-      if (key === 'b' || key === 'e') return boardPen(key === 'e')
-      if (key === 'm') return
+      if (id === 'edit' || id === 'erase') return boardPen(id === 'erase')
+      if (id === 'overlay') return
     }
-    const tool = { b:'edit', p:'protect', e:'erase', r:'rect', d:'board', h:'hand' }[key]
-    if (tool) setTool(tool)
-    else if (/^[1-5]$/.test(key)) buttons[+key - 1].click()
-    else if (key === ' ') { e.preventDefault(); view.space = true; view.refreshCursor() }
-    else if (key === '\\' && !e.repeat) { view.peek = true; view.paint() }
-    else if (key === '[' || key === ']') {
+    if (tools.has(id)) setTool(id)
+    else if (id.startsWith('view-')) buttons.find(b => b.dataset.view === id.slice(5)).click()
+    else if (id === 'pan' || id === 'peek') {
+      held.set(e.code || e.key,id)
+      if (id === 'pan') { view.space = true; view.refreshCursor() }
+      else { view.peek = true; view.paint() }
+    } else if (id === 'smaller' || id === 'larger') {
       const range = view.tool === 'board' ? $('boardSize') : $('size')
       const diameter = +range.value
-      range.value = diameter + (key === '[' ? -1 : 1) * Math.max(1, Math.round(diameter * .1))
+      range.value = diameter + (id === 'smaller' ? -1 : 1) * Math.max(1, Math.round(diameter * .1))
       slide(range)
       view.refreshCursor()
-    } else {
-      const action = { m:'overlay', '?':'help', '-':'minus', '+':'plus', '=':'plus' }[key]
-      if (action) $(action).click()
-    }
+    } else $(id).click()
   })
   function release() {
-    view.space = false
-    if (view.peek) { view.peek = false; view.paint() }
+    const active = [...held.values()]
+    view.space = active.includes('pan')
+    if (view.peek && !active.includes('peek')) { view.peek = false; view.paint() }
     else view.refreshCursor()
   }
-  window.addEventListener('keyup', e => { if (e.key === ' ' || e.key === '\\') release() })
-  window.addEventListener('blur', () => { view.leave(); release(); view.cancel() })
+  window.addEventListener('keyup', e => { if (held.delete(e.code || e.key)) release() })
+  window.addEventListener('blur', () => { view.leave(); held.clear(); release(); view.cancel() })
   example()
 })()

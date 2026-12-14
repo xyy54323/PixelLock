@@ -7,7 +7,7 @@ class Generation {
     for (const el of this.dialog.querySelectorAll('[id]')) this[el.id] = el
     this.serial = 0
     this.running = false
-    this.settings = new ApiSettings(config => {
+    this.settings = new DesktopSettings(config => {
       this.remember(config.hasKey)
       if (this.dialog.open) {
         this.renderApi(config)

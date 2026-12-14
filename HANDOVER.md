@@ -2,6 +2,14 @@
 
 公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
 
+## 2026-12-14 · Windows 1.1.3 设置与按键绑定
+
+- 左下角「设置」和默认快捷键 `Ctrl+,` 打开「按键绑定」。切到「API 设置」可配置原有的 OpenAI 兼容接口。「AI 生成」内的设置入口直达 API 页。切到按键页时密钥会重新隐藏，未保存的输入在同一窗口内保留。关闭窗口会清空密钥输入框。Android 沿用原有入口。
+- `js/settings.js` 扩展两端共用的 `ApiSettings`。`js/shortcuts.js` 定义 30 个可改操作、默认键和兼容键。修改前检查冲突，只在本机 `localStorage` 的 `pixellock.shortcuts.v1` 中保存按键映射。读取损坏配置时回到默认值，写入失败时保留上次绑定。原有 API 加密配置单独存放。
+- 点击按键后录入，`Esc` 取消录入，`Delete` 或 `Backspace` 解绑，「恢复默认」重置全部按键。编辑器、画板、悬停提示和操作指南使用同一套映射。临时抓手和查看原图跟踪实际按下的键，松开或窗口失焦时恢复。弹窗和输入法组字期间暂停画布快捷键。
+- 98 项单元测试、4 组桌面端到端测试及移动端测试通过。新增 `tests/shortcuts.test.cjs` 和 `tests/settings-desktop.cjs`，覆盖改键冲突、解绑、保存失败、重启恢复、组合键松开和 API 页切换。检查了 944 × 620、1220 × 760 两种布局。本次使用模拟服务，未发起在线生图。
+- 已构建未签名的 Windows x64 安装包 `PixelLock-Setup-1.1.3.exe`，验证从 1.1.2 升级后应用可启动、安装资源与构建一致、原有加密配置未变。GitHub Releases 仍为 v1.1.2。
+
 ## 2026-12-14 · 用参考照片替换帆船
 
 - README「用照片替换物品」展示实际上传的照片、完整合成图和本次提示词。`docs/images/red-sails-reference.jpg` 是 Bernard Spragg 在 [Flickr](https://www.flickr.com/photos/volvob12b/15847086937/) 发布的《Aqualuna. Hong Kong.》1024 × 691 版本，[Wikimedia Commons 的许可记录](https://commons.wikimedia.org/wiki/File:Aqualuna._Hong_Kong._%2815847086937%29.jpg) 为 CC0。

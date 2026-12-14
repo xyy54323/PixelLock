@@ -168,7 +168,9 @@ dialog::backdrop {background:#050608a6}
 dialog h2 {font-size:17px}
 dialog p {line-height:1.7;color:#c1c6cf}
 dialog form {justify-content:flex-end;gap:10px;margin-top:22px}
-.keylist {display:grid;grid-template-columns:1fr auto;gap:10px;border-top:1px solid #ffffff20;padding-top:16px}
+#keys {width:590px;max-width:94vw;max-height:92vh;scrollbar-width:thin}
+.keylist {display:grid;grid-template-columns:1fr 1fr;gap:10px 26px;border-top:1px solid #ffffff20;padding-top:16px}
+.keylist div {display:flex;align-items:center;justify-content:space-between;gap:6px}
 kbd {text-align:right;color:var(--accent);font:12px "Segoe UI","Microsoft YaHei UI",sans-serif}
 @media(max-height:830px) {
   aside section {padding:13px 17px 15px}
@@ -210,8 +212,31 @@ kbd {text-align:right;color:var(--accent);font:12px "Segoe UI","Microsoft YaHei 
 #apiStatus::first-line {color:var(--text);font-weight:500}
 #editApi {color:var(--accent)}
 #editApi svg,.apiPrivacy svg {width:14px;height:14px}
-#apiDialog {width:486px;max-width:94vw;max-height:94vh;scrollbar-width:thin}
-#apiDialog .heading {margin-bottom:6px}
+#apiDialog {width:656px;max-width:94vw;max-height:94vh;scrollbar-width:thin}
+#apiDialog .heading {margin-bottom:15px;gap:22px}
+#apiDialog .switch {margin-right:auto}
+#apiDialog .switch button {min-width:106px;margin:0;gap:7px}
+#apiDialog .switch button[aria-pressed=true] {color:var(--accent);background:#c2f5701a}
+#bindingsPanel>.between {gap:12px;color:#b4bac4;font-size:12px}
+#bindingStatus.conflict {color:#ffc18b}
+#resetBindings {color:var(--accent)}
+#resetBindings svg {width:14px;height:14px}
+#bindingList {
+  margin:10px 0 14px;background:#1a1c20;border:1px solid #ffffff12;border-radius:10px;
+  max-height:min(490px,94vh - 182px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4b5059 transparent
+}
+#bindingList>div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;padding:13px 17px}
+#bindingList>div+div {border-top:1px solid var(--line)}
+#bindingList h3 {grid-column:1/-1;font-size:12px;letter-spacing:.5px;color:var(--accent);font-weight:500;margin:0 0 5px}
+#bindingList>div>div {display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:37px;color:#d5d9df}
+#bindingList button {
+  min-width:64px;height:27px;padding:0 9px;border:1px solid #41454e;border-radius:6px;
+  background:#282b31;box-shadow:0 2px 0 #101215;font-size:12px;color:var(--text)
+}
+#bindingList button.unbound {color:var(--muted);border-style:dashed}
+#bindingList button:hover,#bindingList button[aria-pressed=true] {border-color:var(--accent);color:var(--accent);background:#c2f57016}
+#bindingsPanel .bindingHint {color:var(--muted)}
+.bindingHint kbd {color:#d5d9df}
 #apiDialog p {margin:0 0 12px;font-size:12px}
 #apiDialog .modelEntry {gap:9px;margin-top:6px}
 #apiDialog .modelEntry input,#apiDialog #modelSearch {margin:0;min-width:0}
@@ -243,7 +268,6 @@ kbd {text-align:right;color:var(--accent);font:12px "Segoe UI","Microsoft YaHei 
 #apiError {margin-top:12px}
 .apiActions {margin-top:22px;gap:8px}
 #clearApi,#confirmClearApi {color:#ffb399}
-#apiSettings {color:#c3cbd6}
 @media(max-height:690px) {
   #modelList {height:85px}
   #apiDialog form {margin-top:8px}

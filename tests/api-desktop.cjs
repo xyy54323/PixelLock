@@ -141,6 +141,11 @@ async function run() {
     await page.locator('#changed:not(:empty)').waitFor()
   }
   const click = selector => page.locator(selector).click()
+  const openApi = async () => {
+    await click('#settings')
+    await click('#apiSettings')
+    await page.locator('#apiForm').waitFor()
+  }
   const expectKey = async (visible, value) => {
     const type = visible ? 'text' : 'password'
     await page.locator('#apiKey[type="' + type + '"]').waitFor()
@@ -160,6 +165,7 @@ async function run() {
     await page.locator('#codexStatus.ready').waitFor()
     await click('#providerApi')
     await page.locator('#apiDialog').waitFor()
+    assert.ok(await page.isVisible('#apiForm'))
     const expectBlankApi = async () => {
       for (const id of ['#apiBaseUrl','#apiModel','#apiKey']) assert.equal(await page.inputValue(id),'')
       assert.equal(await page.textContent('#endpointNote'),'')
@@ -204,8 +210,7 @@ async function run() {
 
     // Restart with the same isolated profile. No re-entry of the key or Codex login.
     await launch()
-    await click('#apiSettings')
-    await page.locator('#apiDialog').waitFor()
+    await openApi()
     assert.equal(await page.inputValue('#apiBaseUrl'), baseUrl)
     assert.equal(await page.inputValue('#apiModel'), model)
     // An existing credential is revealed on demand and removed again when hidden.
@@ -231,7 +236,7 @@ async function run() {
     await expectKey(true,key)
     await click('#cancelApi')
     await page.locator('#apiDialog').waitFor({state:'hidden'})
-    await click('#apiSettings')
+    await openApi()
     await expectKey(false,'')
     await click('#fetchModels')
     await page.locator('#modelList').waitFor()
@@ -403,7 +408,7 @@ async function run() {
     await click('#closeGeneration')
     // A decryption failure must never backfill any old or preset address.
     await fs.writeFile(settings,'invalid-test-fixture')
-    await click('#apiSettings')
+    await openApi()
     await page.locator('#apiError').filter({hasText:'解密'}).waitFor()
     await expectBlankApi()
     await click('#cancelApi')

@@ -13,6 +13,8 @@
   <script defer src="js/imaging.js"></script>
   <script defer src="js/patch.js"></script>
   <script defer src="js/api-settings.js"></script>
+  <script defer src="js/shortcuts.js"></script>
+  <script defer src="js/settings.js"></script>
   <script defer src="js/board.js"></script>
   <script defer src="js/generation.js"></script>
   <script defer src="js/viewport.js"></script>
@@ -24,41 +26,41 @@
     <i class="divider"></i>
     <div class="doc"><span id="name">海岸灯塔</span><small id="sample">示例</small><span id="dirty" hidden>●</span></div>
     <div class="grow"></div>
-    <button id="help" class="icon" title="操作指南与快捷键 (?)" aria-label="操作指南与快捷键" data-icon="keyboard"></button>
-    <button id="open" class="outline" data-icon="folder" title="打开新的原图 (Ctrl+O)">打开原图</button>
-    <button id="codex" class="outline" data-icon="spark" title="用 Codex 或 API 局部重绘 (Ctrl+G)">AI 生成</button>
-    <button id="continueEdit" class="outline" data-icon="layers" title="用合成图开始下一轮，清空选区和保护区 (Ctrl+Enter)" disabled>继续编辑</button>
-    <button id="export" class="primary" data-icon="download" title="保存合成结果 (Ctrl+S)">导出 PNG</button>
+    <button id="help" class="icon" title="操作指南与快捷键" aria-label="操作指南与快捷键" data-icon="keyboard"></button>
+    <button id="open" class="outline" data-icon="folder" title="打开新的原图">打开原图</button>
+    <button id="codex" class="outline" data-icon="spark" title="用 Codex 或 API 局部重绘">AI 生成</button>
+    <button id="continueEdit" class="outline" data-icon="layers" title="用合成图开始下一轮，清空选区和保护区" disabled>继续编辑</button>
+    <button id="export" class="primary" data-icon="download" title="保存合成结果">导出 PNG</button>
   </header>
   <nav aria-label="编辑工具">
-    <button data-tool="edit" data-icon="brush" title="修改画笔 (B)">修改</button>
-    <button data-tool="protect" data-icon="shield" title="保护画笔 (P)">保护</button>
-    <button data-tool="erase" data-icon="erase" title="擦除两种蒙版 (E)">擦除</button>
-    <button data-tool="rect" data-icon="rect" title="矩形选区 (R)">框选</button>
+    <button data-tool="edit" data-icon="brush" title="修改画笔">修改</button>
+    <button data-tool="protect" data-icon="shield" title="保护画笔">保护</button>
+    <button data-tool="erase" data-icon="erase" title="擦除两种蒙版">擦除</button>
+    <button data-tool="rect" data-icon="rect" title="矩形选区">框选</button>
     <i></i>
-    <button data-tool="board" id="boardTool" data-icon="pencil" title="在修改区内画彩色草稿 (D)">画板</button>
-    <button data-tool="hand" data-icon="hand" title="平移 (H)，或按住空格拖动">抓手</button>
+    <button data-tool="board" id="boardTool" data-icon="pencil" title="在修改区内画彩色草稿">画板</button>
+    <button data-tool="hand" data-icon="hand" title="平移">抓手</button>
     <div class="grow"></div>
-    <button id="apiSettings" data-icon="tune" title="配置 OpenAI 兼容接口" hidden>API</button>
-    <button id="guide" data-icon="help" title="使用帮助 (?)">帮助</button>
+    <button id="guide" data-icon="help" title="使用帮助">帮助</button>
+    <button id="settings" data-icon="settings" title="设置" aria-haspopup="dialog">设置</button>
   </nav>
   <main>
     <div class="toolbar">
       <div class="row">
-        <button id="undo" class="icon" data-icon="undo" title="撤销蒙版 (Ctrl+Z)" aria-label="撤销蒙版"></button>
-        <button id="redo" class="icon" data-icon="redo" title="重做蒙版 (Ctrl+Shift+Z)" aria-label="重做蒙版"></button>
+        <button id="undo" class="icon" data-icon="undo" title="撤销蒙版" aria-label="撤销蒙版"></button>
+        <button id="redo" class="icon" data-icon="redo" title="重做蒙版" aria-label="重做蒙版"></button>
       </div>
       <div class="switch" role="group" aria-label="预览模式">
-        <button data-view="base" title="原图 (1)">原图</button>
-        <button data-view="candidate" title="未经对齐的候选图 (2)">AI 图</button>
-        <button data-view="result" title="合成结果 (3)">合成</button>
-        <button data-view="split" title="左右拖动对比原图和合成结果 (4)" data-icon="compare">对比</button>
-        <button data-view="diff" title="高亮合成图中实际改变的像素 (5)">差异</button>
+        <button data-view="base" title="原图">原图</button>
+        <button data-view="candidate" title="未经对齐的候选图">AI 图</button>
+        <button data-view="result" title="合成结果">合成</button>
+        <button data-view="split" title="左右拖动对比原图和合成结果" data-icon="compare">对比</button>
+        <button data-view="diff" title="高亮合成图中实际改变的像素">差异</button>
       </div>
-      <button id="overlay" class="subtle" data-icon="eye" title="显示或隐藏蒙版 (M)" aria-pressed="false">蒙版<kbd aria-hidden="true">M</kbd></button>
+      <button id="overlay" class="subtle" data-icon="eye" title="显示或隐藏蒙版" aria-pressed="false">蒙版<kbd aria-hidden="true"></kbd></button>
       <div class="switch" id="boardTools" role="group" aria-label="草稿工具">
-        <button id="boardPen" data-icon="pencil" aria-pressed="true" title="画笔 (B)">画笔</button>
-        <button id="boardErase" data-icon="erase" aria-pressed="false" title="擦除草稿 (E)">橡皮</button>
+        <button id="boardPen" data-icon="pencil" aria-pressed="true" title="画笔">画笔</button>
+        <button id="boardErase" data-icon="erase" aria-pressed="false" title="擦除草稿">橡皮</button>
       </div>
       <button class="outline" id="boardDone" title="保留草稿并返回编辑区 (Esc)">完成绘画</button>
     </div>
@@ -80,11 +82,11 @@
     <footer>
       <span id="dimensions"></span>
       <div class="row zoom">
-        <button class="icon" id="minus" title="缩小 (-)" aria-label="缩小" data-icon="minus"></button>
-        <button id="percent" class="subtle" title="实际大小 (Ctrl+1)">100%</button>
-        <button class="icon" id="plus" title="放大 (+)" aria-label="放大" data-icon="plus"></button>
+        <button class="icon" id="minus" title="缩小" aria-label="缩小" data-icon="minus"></button>
+        <button id="percent" class="subtle" title="实际大小">100%</button>
+        <button class="icon" id="plus" title="放大" aria-label="放大" data-icon="plus"></button>
         <i class="divider"></i>
-        <button class="icon" id="fit" data-icon="fit" title="适应窗口 (Ctrl+0)" aria-label="适应窗口"></button>
+        <button class="icon" id="fit" data-icon="fit" title="适应窗口" aria-label="适应窗口"></button>
       </div>
       <span class="local" data-icon="lock">本地合成</span>
     </footer>
@@ -106,7 +108,7 @@
       <label class="slider"><span id="boardSizeLabel">画笔大小</span><output for="boardSize"></output>
         <input id="boardSize" type="range" min="1" max="240" value="10" aria-labelledby="boardSizeLabel">
       </label>
-      <p>在亮区画出轮廓或色块，暗区和保护区不会落笔。按住空格可拖动画布。</p>
+      <p>在亮区画出轮廓或色块，暗区和保护区不会落笔。<span id="panTip"></span></p>
       <button class="primary" id="boardGenerate" data-icon="spark">AI 生成</button>
       <small>开始生成时发送草稿，导出的 PNG 不含笔迹。</small>
     </section>
@@ -118,11 +120,11 @@
           <button id="example" class="link" title="重新载入内置灯塔示例">载入示例</button>
         </div>
       </div>
-      <button class="file" id="base" title="选择原图 (Ctrl+O)">
+      <button class="file" id="base" title="选择原图">
         <canvas width="124" height="88"></canvas>
         <span><strong>原图</strong><small></small></span><i data-icon="replace"></i>
       </button>
-      <button class="file" id="candidate" title="选择 AI 修改后的整图 (Ctrl+Shift+O)">
+      <button class="file" id="candidate" title="选择 AI 修改后的整图">
         <canvas width="124" height="88"></canvas>
         <span><strong>AI 生成图</strong><small></small></span><i data-icon="replace"></i>
       </button>
@@ -227,10 +229,26 @@
   </dialog>
   <dialog id="apiDialog" aria-labelledby="apiTitle">
     <div class="heading">
-      <h2 id="apiTitle">OpenAI 兼容接口</h2>
-      <button id="closeApi" class="icon" data-icon="close" aria-label="关闭 API 设置"></button>
+      <h2 id="apiTitle">设置</h2>
+      <div class="switch" role="group" aria-label="设置类别">
+        <button id="keySettings" data-icon="keyboard" aria-pressed="true" aria-controls="bindingsPanel">按键绑定</button>
+        <button id="apiSettings" data-icon="tune" aria-pressed="false" aria-controls="apiForm">API 设置</button>
+      </div>
+      <button id="closeApi" class="icon" data-icon="close" aria-label="关闭设置"></button>
     </div>
-    <form id="apiForm" autocomplete="off">
+    <div id="bindingsPanel">
+      <div class="between">
+        <span id="bindingStatus" role="status" aria-live="polite"></span>
+        <button class="link" id="resetBindings" data-icon="reset">恢复默认</button>
+      </div>
+      <div id="bindingList"></div>
+      <div class="between bindingHint">
+        <span>录入时按 <kbd>Esc</kbd> 取消，按 <kbd>Delete</kbd> 清除绑定</span>
+        <span>更改自动保存到本机</span>
+      </div>
+    </div>
+    <form id="apiForm" autocomplete="off" hidden>
+      <p>使用兼容 OpenAI 的图片接口进行局部重绘。</p>
       <label>接口地址 <small>Base URL 或完整图片接口</small>
         <input id="apiBaseUrl" required maxlength="2048" spellcheck="false" autocapitalize="off" placeholder="填写服务地址或完整图片接口地址">
       </label>
@@ -270,23 +288,10 @@
       <p>选好区域后点左侧「画板」，选择颜色和粗细，在亮区画出轮廓或色块。「AI 生成」会带上本轮草稿。也可以更换为参考图，或只在本次移除草稿。关闭生成窗口会保留画板笔迹。</p>
     <p>点「继续编辑」将合成图用作下一轮原图，重新选区后可再次生成或导入 AI 图。「返回上一轮」可恢复上一轮的选区和候选图，仅保留一轮。</p>
     <p>也可直接导入已有的 AI 图，或一起拖入两张图片，第一张作为原图。自动对齐会跳过修改区，匹配不准时可用「微调」。导入、合成和导出均在本地完成。</p>
-    <p>悬停预览落笔范围。绿色为修改区，蓝色为保护区，白色虚线圈用于擦除两种蒙版。松手后保留选区显示，按 M 隐藏或显示。也可用框选指定修改区。</p>
+    <p>悬停预览落笔范围。绿色为修改区，蓝色为保护区，白色虚线圈用于擦除两种蒙版。松手后保留选区显示，点击「蒙版」隐藏或显示。也可用框选指定修改区。</p>
     <p>「差异」用亮绿色标出变化像素。导出始终保存原图尺寸的合成 PNG，不包含蒙版或预览标记。</p>
-    <div class="keylist">
-      <span>打开原图 / AI 图</span><kbd>Ctrl + O / Ctrl + Shift + O</kbd>
-      <span>AI 局部重绘</span><kbd>Ctrl + G</kbd>
-      <span>用合成图继续编辑</span><kbd>Ctrl + Enter</kbd>
-      <span>修改 / 保护 / 擦除 / 框选</span><kbd>B / P / E / R</kbd>
-      <span>平移 / 缩放</span><kbd>空格拖动 / 滚轮</kbd>
-      <span>减小 / 增大画笔</span><kbd>[ / ]</kbd>
-      <span>切换视图 / 显示蒙版</span><kbd>1 – 5 / M</kbd>
-      <span>临时查看原图</span><kbd>按住 &#92;</kbd>
-        <span>画板 / 完成绘画</span><kbd>D / Esc</kbd>
-        <span>画板内切换画笔 / 橡皮</span><kbd>B / E</kbd>
-        <span>撤销 / 重做当前工具的修改</span><kbd>Ctrl + Z / Ctrl + Shift + Z</kbd>
-      <span>适应窗口 / 实际大小</span><kbd>Ctrl + 0 / Ctrl + 1</kbd>
-      <span>导出 PNG</span><kbd>Ctrl + S</kbd>
-    </div>
+    <p>滚轮缩放画布，按 Esc 取消当前操作或退出画板。可在左下角「设置」中修改快捷键。</p>
+    <div class="keylist"></div>
   </dialog>
   <dialog id="confirm">
     <h2>替换当前图片？</h2><p>还有未导出的修改。继续后无法恢复当前的合成结果。</p>
