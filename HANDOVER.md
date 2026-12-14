@@ -2,6 +2,13 @@
 
 公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
 
+## 2026-12-14 · MIT 开源许可与 README
+
+- 根目录 [LICENSE](LICENSE) 采用 GitHub 标准 MIT 文本，版权署名为 `2026 xyy54323`。`package.json` 和锁文件根包声明 `MIT`。保留 `private: true` 防止误发到 npm，GitHub 仓库公开。第三方组件沿用原许可，README 保留红帆船参考照片的作者和 CC0 来源。
+- 后续 Windows 构建通过 electron-builder 的 `extraFiles` 将原文放在程序同目录的 `LICENSE.PixelLock.txt`，与 Electron、Chromium 声明分开。Android 打包清单加入 `LICENSE`，APK 内路径为 `assets/LICENSE`。两端共用仓库根目录这一份文件。
+- README 补充了桌面设置截图、开源许可、贡献方式及从源码启动 Windows 版的步骤。截图来自独立空配置下的 1.1.3，未展示密钥。GitHub Releases 仍提供 1.1.2，已有下载资产和版本标签未改动。
+- 在独立目录构建 Windows 安装包和临时签名 APK，核对了 Windows 打包目录与 APK 中的许可文件，SHA-256 均与根目录一致。98 项单元测试、4 组桌面测试及解包后移动端测试通过。已用 GitHub Markdown 渲染检查 11 张图片、章节跳转和两个下载目标。
+
 ## 2026-12-14 · Windows 1.1.3 设置与按键绑定
 
 - 左下角「设置」和默认快捷键 `Ctrl+,` 打开「按键绑定」。切到「API 设置」可配置原有的 OpenAI 兼容接口。「AI 生成」内的设置入口直达 API 页。切到按键页时密钥会重新隐藏，未保存的输入在同一窗口内保留。关闭窗口会清空密钥输入框。Android 沿用原有入口。
