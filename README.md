@@ -47,19 +47,13 @@
   <sub>Windows 版 · 在原图上画草稿，用颜色指示不同部位</sub>
 </p>
 
-画好后点 **「AI 生成」**，确认原图范围、选区和草稿，再点「开始生成」。下面的热气球由叠像 Windows 版调用本机 Codex 生成，三张图展示同一范围。
-
-| 原图局部 | 彩色草稿 | 合成结果 |
-| :---: | :---: | :---: |
-| ![落日与远山上方的天空](docs/images/balloon-before.png) | ![红色球囊、两道黄带、深蓝吊绳和棕色吊篮的草稿](docs/images/balloon-sketch.png) | ![按草稿绘制的热气球，夕阳照亮球囊边缘](docs/images/balloon-after.png) |
+画好后点 **「AI 生成」**，确认原图范围、选区和草稿，再点「开始生成」。
 
 <p align="center">
-  <a href="docs/images/balloon-result.png">查看完整合成图（1600 × 1000 PNG）</a> ·
-  <a href="docs/images/balloon-send.png">发送预览</a> ·
-  <a href="docs/images/balloon-editor.png">合成界面</a>
+  <img src="docs/images/balloon-result.png" width="100%" alt="夕阳下，红黄相间的热气球飘在海岸灯塔旁，远山、帆船和海面保持原样">
+  <br>
+  <sub>叠像 Windows 版调用本机 Codex 生成热气球。合成后，选区外变化为 0 像素。</sub>
 </p>
-
-这次合成改变了 174,773 个像素，选区外变化为 0。灯塔、海面和帆船都保留了原样。
 
 <details>
 <summary><strong>查看这次使用的提示词</strong></summary>
@@ -77,18 +71,6 @@
 | 撤销、重做笔迹 | `Ctrl+Z`、`Ctrl+Shift+Z` |
 | 平移、缩放 | 按住空格拖动、滚轮缩放 |
 | 完成绘画 | `Esc` |
-
-### 在手机上画草稿
-
-在手机上单指涂抹或框选水面，双指缩放查看细节。打开「局部重绘」里的「画草稿」，直接沿着底图画出船帆和船身。点「使用草稿」后，可以加一句「按草稿的轮廓画一艘木帆船，延续原图的插画风格」。
-
-<p align="center">
-  <img src="docs/images/android-home.png" width="31%" alt="Android 版打开海岸灯塔插画">
-  <img src="docs/images/android-selected.png" width="31%" alt="框选水面，松手后绿色选区保持可见">
-  <img src="docs/images/android-sketch.png" width="31%" alt="在选区内画出帆船草稿，指定船的位置和比例">
-  <br>
-  <sub>Android 版 · 打开原图 → 框选水面 → 画出帆船轮廓</sub>
-</p>
 
 ### 用照片替换物品
 

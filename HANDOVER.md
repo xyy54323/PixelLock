@@ -5,9 +5,8 @@
 ## 2026-12-14 · Windows 画板实机生图预览
 
 - 在已安装的 Windows 1.1.2 里重放示例画笔操作，确认画板截图一致，通过「AI 生成 → Codex → 开始生成」调用本机 Codex 一次。生图和合成使用正式流程，导出时自动指定 PNG 保存位置。README 使用软件实际收到并合成的结果。
-- `docs/images/balloon-before.png`、`balloon-sketch.png`、`balloon-after.png` 对应同一 592 × 676 区域，原图左上角坐标为 (45, 0)。核对发送预览与裁剪图一致，导出的 `balloon-result.png` 与合成画布一致。整图 1600 × 1000，选区 177,300 像素，实际变化 174,773 像素，选区外变化 0。
-- `balloon-send.png` 与 `balloon-editor.png` 分别记录提交前和完成后的界面。此次在线验证补充了画板开发期间的模拟测试。
-- 用 GitHub 渲染的 HTML 检查 350、390、938 像素宽度的 README。热气球对照表用四字列名，避免手机端的单字换行。
+- 原图裁剪范围为左上角 (45, 0) 起的 592 × 676 像素。导出的 `docs/images/balloon-result.png` 与合成画布一致。整图 1600 × 1000，选区 177,300 像素，实际变化 174,773 像素，选区外变化 0。
+- README 保留 Windows 画板截图，生成步骤下方只展示完整成图。已移除局部三图对照、附加预览链接和手机草稿演示，保留 Android 下载入口及使用说明。
 
 ## 2026-12-14 · Windows 主画布彩色画板
 
@@ -20,7 +19,7 @@
 
 - [首个公开版本](https://github.com/xyy54323/PixelLock/releases/tag/v1.1.2) 统一使用 `v1.1.2`，对应 `PixelLock-Setup-1.1.2.exe`、`PixelLock-Android-1.1.2.apk` 和 `PixelLock-1.1.2-SHA256SUMS.txt`。Windows x64 安装包未签名，Android 沿用已签名的 1.1.2 APK。Windows 安装程序、应用文件、内置 package.json 和 Codex 连接使用同一版本号。版本改动通过 84 项单元测试和三组桌面测试。
 - 去船右图用校色后的最终导出裁剪，资源名为 `docs/images/boat-corrected.png`。核对 1600 × 1000 完整导出图从 (14, 537) 起的 384 × 384 区域，逐像素一致。与左图相比改变 17,228 个像素，选区外变化为 0。原先名为 `boat-final.png` 的本地文件是校色前的中间结果。
-- README 面向使用者，包含下载入口、Windows 对比视图录屏、去船前后同一区域的图片和 Android 触屏操作预览。素材位于 `docs/images/`，使用内置灯塔示例及此前的去船结果。桌面动图采用 APNG，首帧保留分屏对比。手机截图来自移动版界面的触屏模拟。
+- README 面向使用者，包含下载入口、Windows 对比视图录屏、去船前后同一区域的图片及热气球画板示例。素材位于 `docs/images/`。桌面动图采用 APNG，首帧保留分屏对比。
 - 后续发布使用 `v主版本.次版本.修订号`，同步核对 README 下载链接、下载按钮上的版本号、安装包属性、签名与发布附件的 SHA-256。
 
 ## 2026-12-14 · Windows 0.5.2 与 Android 1.1.2
