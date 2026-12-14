@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/xyy54323/PixelLock/releases/download/v1.1.2/PixelLock-Setup-1.1.2.exe"><img src="docs/images/windows.svg" width="164" alt="下载 Windows 64 位安装包 1.1.2"></a>
+  <a href="https://github.com/xyy54323/PixelLock/releases/download/v1.1.9/PixelLock-Setup-1.1.9.exe"><img src="docs/images/windows.svg" width="164" alt="下载 Windows 64 位安装包 1.1.9"></a>
   &nbsp;
-  <a href="https://github.com/xyy54323/PixelLock/releases/download/v1.1.2/PixelLock-Android-1.1.2.apk"><img src="docs/images/android.svg" width="164" alt="下载 Android 8.0 及以上版本 APK 1.1.2"></a>
+  <a href="https://github.com/xyy54323/PixelLock/releases/download/v1.1.9/PixelLock-Android-1.1.8.apk"><img src="docs/images/android.svg" width="164" alt="下载 Android 8.0 及以上版本 APK 1.1.8"></a>
 </p>
 
 <p align="center">
@@ -47,7 +47,7 @@
 
 先涂抹或框选天空，再点左侧 **「画板」**（默认键 `D`）。在右侧选好画笔粗细，用红色勾出球囊，黄色画出条纹，深蓝色标出吊绳。亮区可以落笔，暗区和保护区保持原样。除了 16 个常用色，还可以点颜色框自定义。
 
-从 1.1.8 起，点画板里的**画笔图标**就能用当前颜色预览并切换笔刷。用圆笔勾轮廓、铅笔画细节、马克笔铺色、喷笔画出疏密变化。Windows 1.1.9 起默认用白色画笔，点击笔名展开下拉菜单，按 `Esc` 即可收起。手机上也可以点粗细滑块旁的笔名来换笔。
+点击画板顶部的**画笔名称**，从下拉菜单中选择笔刷。用圆笔勾轮廓、铅笔画细节、马克笔铺色、喷笔画出疏密变化。电脑默认使用白色，切换颜色后预览同步更新。按 `Esc` 可收起菜单。
 
 <p align="center">
   <img src="docs/images/desktop-board.png" width="100%" alt="Windows 画板模式，在天空选区用红色、黄色和蓝色画出热气球草稿">
@@ -111,19 +111,17 @@
 
 | 平台 | 安装 | 可用的编辑方式 |
 | --- | --- | --- |
-| Windows 64 位 | [下载安装程序](https://github.com/xyy54323/PixelLock/releases/download/v1.1.2/PixelLock-Setup-1.1.2.exe)，运行后选择安装位置 | 本机 Codex、兼容图片编辑的 API、离线导入已有生成图 |
-| Android 8.0 及以上 | [下载 APK](https://github.com/xyy54323/PixelLock/releases/download/v1.1.2/PixelLock-Android-1.1.2.apk)，在手机上打开安装 | 兼容图片编辑的 API |
+| Windows 64 位 | [下载安装程序 1.1.9](https://github.com/xyy54323/PixelLock/releases/download/v1.1.9/PixelLock-Setup-1.1.9.exe)，运行后选择安装位置 | 本机 Codex、兼容图片编辑的 API、离线导入已有生成图 |
+| Android 8.0 及以上 | [下载 APK 1.1.8](https://github.com/xyy54323/PixelLock/releases/download/v1.1.9/PixelLock-Android-1.1.8.apk)，在手机上打开安装 | 兼容图片编辑的 API |
 
-1. **连接模型**　点「API」（Windows 1.1.3 见[桌面设置](#桌面设置)），填写接口地址和密钥，点「获取模型」或手动输入图像编辑模型名，再点「保存并使用」。Windows 用户也可在「AI 生成」里选择本机 Codex，或导入已有的生成图离线合成。
+1. **连接模型**　电脑点左下角「设置」→「API 设置」，手机点顶部「API」。填写接口地址和密钥，点「获取模型」或手动输入图像编辑模型名，再点「保存并使用」。Windows 用户也可在「AI 生成」里选择本机 Codex，或导入已有的生成图离线合成。
 2. **圈出要改的部分**　打开图片，用「修改」涂抹或「框选」画出绿色区域。选区外自动保留。想在选区内保留文字、人脸等细节，用「保护」把它们标蓝。
-3. **描述修改内容**　电脑可先切到「画板」画草稿，再点「AI 生成」。手机 1.1.2 在「局部重绘」里画草稿，1.1.6 起可直接点主画布下方的「画板」选色绘画。也可以只输入文字或添加参考图。检查将要发送的内容，再点「开始生成」。
+3. **描述修改内容**　想画草稿时，点「画板」在选区内绘画。手机上点粗细滑块旁的笔名就能换笔。电脑点「AI 生成」，手机点「局部重绘」，可以输入文字或添加参考图。检查将要发送的内容，再点「开始生成」。
 4. **对比并保存**　电脑拖动「对比」分隔线，或切到「差异」查看实际变化的像素。手机按住对比按钮查看原图。满意后，电脑点「导出 PNG」，手机点「保存」。
 
 想接着改下一处，先点 **「继续编辑」**。当前合成图会成为下一轮的原图，原来的选区会清空。直接再次生成则会从本轮原图重试。
 
 ## 桌面设置
-
-> Windows 1.1.3 的源码已包含设置窗口。上方下载按钮对应的 1.1.2 版仍使用左侧「API」入口和默认快捷键。
 
 点击左下角的 **「设置」**，或按 `Ctrl+,`，即可切换「按键绑定」和「API 设置」。
 

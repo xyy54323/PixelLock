@@ -2,6 +2,13 @@
 
 公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
 
+## 2026-12-14 · GitHub 正式版 v1.1.9
+
+- [v1.1.9 发布页](https://github.com/xyy54323/PixelLock/releases/tag/v1.1.9) 同时提供 Windows 1.1.9 和 Android 1.1.8。README 的下载按钮及安装表格使用同一个发布标签，附件文件名和按钮显示各自的实际版本。上一公开版本 v1.1.2 继续保留。
+- `PixelLock-Setup-1.1.9.exe` 来自 `7bfd456`，Windows x64 安装包未签名。已核对安装程序、主程序、打包源码和 MIT 许可文件。SHA-256 为 `8cf10a968342485c5cec3b4c9fae44b137a31498c386655e1f70d22637446030`。
+- `PixelLock-Android-1.1.8.apk` 来自 `bfb6756`，versionCode 9。该包与手机上已验证的构建相同。已核对 21 项资源，v2 和 v3 签名验证通过，证书与 v1.1.2 相同。SHA-256 为 `cdc4380c1ba140f0ba48bea137c0facad94715c8bff616e0cd9b433183b426b2`。
+- 附件 `PixelLock-1.1.9-SHA256SUMS.txt` 列出两个安装包的校验值。已核对 GitHub 返回的三项附件大小和 SHA-256，并检查 README 的下载目标、按钮版本及图片路径。
+
 ## 2026-12-14 · Windows 1.1.9 画笔下拉菜单
 
 - 桌面画板的 `#brushTypes` 移到 `#boardTools` 内，紧贴画笔按钮下方，四种笔型按行展示。展开时画布亮度和布局不变。默认笔色、色值和笔触预览均为白色（`#FFFFFF`），之后预览跟随用户当前选色。Android 保持 1.1.8 的触屏选择面板和初始笔色。
