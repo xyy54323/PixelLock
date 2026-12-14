@@ -74,7 +74,30 @@
 
 ### 用照片替换物品
 
-点「添加参考图」，再写「把小船换成参考图里的红帆船」。每次可以用一张参考图或一幅草稿，需要模型支持多图编辑。模型会参考图片重新绘制，细节可能与参考图不同。
+把画面左下方的[白帆船](docs/images/boat-before.png)换成照片里的红帆木船。新船比原来的船宽，框选时给船头、船尾和水面倒影多留一点空间。
+
+点 **「AI 生成」→「添加参考图」**，选择下面这张照片，写明要保留的特征，再点「开始生成」。
+
+<p align="center">
+  <img src="docs/images/red-sails-reference.jpg" width="480" alt="香港维多利亚港的中式木船，深色船身前后各有一面红帆">
+  <br>
+  <sub>参考照片 · <a href="https://www.flickr.com/photos/volvob12b/15847086937/">Aqualuna. Hong Kong.</a> · Bernard Spragg · <a href="https://commons.wikimedia.org/wiki/File:Aqualuna._Hong_Kong._%2815847086937%29.jpg">CC0</a></sub>
+</p>
+
+<p align="center">
+  <img src="docs/images/red-sails-result.png" width="100%" alt="灯塔下近处的白帆船已换成红帆木船，夕阳映在船身和水面上，远处的白帆船仍在原位">
+  <br>
+  <sub>叠像 Windows 版调用本机 Codex 生成。木船保留了照片里的两面红帆和船篷，选区外变化为 0 像素。</sub>
+</p>
+
+<details>
+<summary><strong>查看这次使用的提示词</strong></summary>
+
+> 把近处的白帆船和倒影替换成参考照片里的中式木帆船，船头朝右，保留深棕色木船身、船篷和前后两面红帆。让新船比原来的白帆船大一些，约占选区宽度的四分之三，停在原船的水面位置。按原画的复古插画风格绘制，延续夕阳的光线和纸张颗粒，在船底加几道随波纹散开的倒影。不要带入照片里的城市、文字或标志。
+
+</details>
+
+每次可以用一张参考图或一幅草稿，需要模型支持多图编辑。模型会参考图片重新绘制，细节可能与参考图不同。
 
 ## 快速上手
 

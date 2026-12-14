@@ -2,6 +2,12 @@
 
 公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
 
+## 2026-12-14 · 用参考照片替换帆船
+
+- README「用照片替换物品」展示实际上传的照片、完整合成图和本次提示词。`docs/images/red-sails-reference.jpg` 是 Bernard Spragg 在 [Flickr](https://www.flickr.com/photos/volvob12b/15847086937/) 发布的《Aqualuna. Hong Kong.》1024 × 691 版本，[Wikimedia Commons 的许可记录](https://commons.wikimedia.org/wiki/File:Aqualuna._Hong_Kong._%2815847086937%29.jpg) 为 CC0。
+- Windows 1.1.2 从内置灯塔原图开始，清空示例选区，框选近处白帆船及周围水面。在「AI 生成」里点「添加参考图」，选择上述 JPEG，经本机 Codex 生成一次。裁剪范围从 (0, 479) 起，尺寸为 504 × 430。
+- `docs/images/red-sails-result.png` 是软件直接导出的 1600 × 1000 PNG。已确认导出与合成画布逐像素一致，并用发送时的蒙版复核。选区共 96,096 个像素，实际变化 94,295 个，选区外变化 0。
+
 ## 2026-12-14 · Windows 画板实机生图预览
 
 - 在已安装的 Windows 1.1.2 里重放示例画笔操作，确认画板截图一致，通过「AI 生成 → Codex → 开始生成」调用本机 Codex 一次。生图和合成使用正式流程，导出时自动指定 PNG 保存位置。README 使用软件实际收到并合成的结果。
