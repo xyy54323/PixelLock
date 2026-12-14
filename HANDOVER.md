@@ -2,6 +2,12 @@
 
 公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
 
+## 2026-12-14 · Windows 画板实机生图预览
+
+- 在已安装的 Windows 1.1.2 里重放示例画笔操作，确认画板截图一致，通过「AI 生成 → Codex → 开始生成」调用本机 Codex 一次。生图和合成使用正式流程，导出时自动指定 PNG 保存位置。README 使用软件实际收到并合成的结果。
+- `docs/images/balloon-before.png`、`balloon-sketch.png`、`balloon-after.png` 对应同一 592 × 676 区域，原图左上角坐标为 (45, 0)。核对发送预览与裁剪图一致，导出的 `balloon-result.png` 与合成画布一致。整图 1600 × 1000，选区 177,300 像素，实际变化 174,773 像素，选区外变化 0。
+- `balloon-send.png` 与 `balloon-editor.png` 分别记录提交前和完成后的界面。此次在线验证补充了画板开发期间的模拟测试。
+
 ## 2026-12-14 · Windows 主画布彩色画板
 
 - 选区就绪后，用左侧「画板」或 D 进入原图坐标系绘画。支持 16 个常用色、自定义颜色、粗细、橡皮、清空与独立撤销。画板复用视口平移与缩放。桌面生成窗口只负责预览、替换或本次移除草稿，退出弹窗保留画板。Android 继续在局部重绘中画草稿，发布的 APK 沿用原有已签名 1.1.2 构建。
