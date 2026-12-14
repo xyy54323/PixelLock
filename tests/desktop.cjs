@@ -116,6 +116,49 @@ async function checkBrush(page) {
   await page.waitForFunction(() => !document.body.classList.contains('busy'))
 }
 
+async function checkBlendHelp(page) {
+  const button = page.locator('button#blendHelp[aria-controls="blendHelpText"]')
+  const note = page.locator('#blendHelpText')
+  const away = page.locator('#dimensions')
+  const state = () => page.evaluate(() => ({
+    sliders: ['feather','opacity'].map(id => document.getElementById(id).value),
+    stats: ['area','protected','changed','outside'].map(id => document.getElementById(id).textContent),
+    history: ['undo','redo'].map(id => document.getElementById(id).disabled),
+    maskHidden: document.getElementById('mask').hidden,
+    saved: document.getElementById('dirty').hidden
+  }))
+  const before = await state()
+  assert.ok(await note.isHidden())
+  assert.equal(await button.getAttribute('aria-expanded'),'false')
+  await button.hover()
+  await note.waitFor()
+  assert.equal(await button.getAttribute('aria-expanded'),'true')
+  const text = await note.innerText()
+  assert.deepEqual(await note.locator('strong').allTextContents(),['向内羽化','不透明度'])
+  assert.doesNotMatch(text,/小船|本地合成|保护区/)
+  assert.equal(await note.evaluate(el => getComputedStyle(el).position),'fixed')
+  await away.hover()
+  await note.waitFor({state:'hidden'})
+
+  // Clicking a hover preview pins it until a second click, Escape or an outside click.
+  await button.click()
+  await away.hover()
+  assert.ok(await note.isVisible())
+  assert.deepEqual(await state(), before)
+  await button.click()
+  await note.waitFor({state:'hidden'})
+  await button.click()
+  await note.waitFor()
+  await page.keyboard.press('Escape')
+  await note.waitFor({state:'hidden'})
+  await button.click()
+  await note.waitFor()
+  await away.click()
+  await note.waitFor({state:'hidden'})
+  assert.equal(await button.getAttribute('aria-expanded'),'false')
+  assert.deepEqual(await state(), before)
+}
+
 async function exercise(page, target) {
   page.setDefaultTimeout(12000)
   const errors = []
@@ -240,6 +283,7 @@ async function exercise(page, target) {
   await idle()
   assert.equal(await text('#sample'),'第 2 轮')
   assert.equal(await page.inputValue('#opacity'),'50')
+  await checkBlendHelp(page)
   assert.equal(await text('#candidate small'),'第二次.png')
   assert.ok(await page.isHidden('#backRound'))
   assert.equal(await text('#outside'),'0 像素')
@@ -250,7 +294,7 @@ async function exercise(page, target) {
   assert.equal(await text('#sample'),'示例')
   assert.ok(await page.isHidden('#backRound'))
   assert.deepEqual(errors,[])
-  console.log('Desktop checks passed: brush preview, masks, alignment, comparison, history, RGBA export and three editing rounds.')
+  console.log('Desktop checks passed: brush preview, blend help, masks, alignment, comparison, history, RGBA export and three editing rounds.')
 }
 
 async function run() {

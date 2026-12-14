@@ -60,6 +60,203 @@ function fakeAndroid() {
   }}
 }
 
+async function checkBlendHelp(page, back) {
+  const sheet = page.locator('#adjust')
+  const button = sheet.locator('button#blendHelp[aria-controls="blendHelpText"]')
+  const note = sheet.locator('#blendHelpText')
+  const sliders = () => Promise.all(['#feather','#opacity'].map(id => page.inputValue(id)))
+  const status = await page.innerText('#status')
+  await page.locator('#options').tap()
+  await sheet.waitFor()
+  assert.ok(await note.isHidden())
+  const original = await sliders()
+  await page.fill('#feather','17')
+  await page.fill('#opacity','64')
+  const geometry = () => page.evaluate(() => ['adjust','feather','opacity','done'].map(id => {
+    const el = document.getElementById(id)
+    return [el.offsetLeft,el.offsetTop,el.offsetWidth,el.offsetHeight,el.scrollHeight]
+  }))
+  const originalLayout = await geometry()
+  await button.tap()
+  await note.waitFor()
+  assert.equal(await button.getAttribute('aria-expanded'),'true')
+  const text = await note.innerText()
+  assert.deepEqual(await note.locator('strong').allTextContents(),['向内羽化','不透明度'])
+  assert.doesNotMatch(text,/小船|本地合成|保护区/)
+  assert.equal(await note.evaluate(el => getComputedStyle(el).position),'fixed')
+  assert.deepEqual(await geometry(),originalLayout)
+  async function checkAnchor() {
+    // Let the WebView's resize observer reposition the floating note after rotation.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    const icon = await button.boundingBox()
+    const bubble = await note.boundingBox()
+    const arrow = await note.evaluate(el => parseFloat(el.style.getPropertyValue('--tip-center')))
+    assert.ok(Math.abs(icon.x+icon.width/2 - bubble.x-arrow) < 1)
+    assert.ok(Math.abs(icon.y-bubble.y-bubble.height-7) < 1)
+  }
+  await checkAnchor()
+  await page.setViewportSize({width:812,height:375})
+  await page.waitForFunction(() => document.querySelector('#stage').clientHeight===innerHeight)
+  await checkAnchor()
+  const wide = await geometry()
+  await button.tap()
+  assert.ok(await note.isHidden())
+  assert.deepEqual(await geometry(),wide)
+  await button.tap()
+  await page.setViewportSize({width:390,height:844})
+  await page.waitForFunction(() => document.querySelector('#stage').clientHeight<innerHeight)
+  await checkAnchor()
+  assert.deepEqual(await geometry(),originalLayout)
+  assert.deepEqual(await sliders(),['17','64'])
+  await button.tap()
+  await note.waitFor({state:'hidden'})
+  assert.ok(await sheet.isVisible())
+  await button.tap()
+  await note.waitFor()
+  await back()
+  await note.waitFor({state:'hidden'})
+  assert.equal(await button.getAttribute('aria-expanded'),'false')
+  assert.ok(await sheet.isVisible())
+  assert.deepEqual(await sliders(),['17','64'])
+  await back()
+  await sheet.waitFor({state:'hidden'})
+  assert.equal(await page.innerText('#status'),status)
+
+  await page.locator('#options').tap()
+  assert.ok(await note.isHidden())
+  assert.deepEqual(await sliders(),['17','64'])
+  await page.fill('#feather',original[0])
+  await page.fill('#opacity',original[1])
+  await page.locator('#done').tap()
+}
+
+async function checkLayout(page, width, height, selectors) {
+  await page.setViewportSize({width,height})
+  await page.waitForFunction(() => document.body.clientWidth===window.innerWidth)
+  if (width > height) {
+    assert.ok(await page.isHidden('.brand') && await page.isHidden('#name'))
+    const stage = await page.locator('#stage').boundingBox()
+    assert.equal(stage.y,0)
+    assert.equal(stage.height,height)
+    for (const selector of ['#open','#save','#fit','#undo','#redo','#redraw']) {
+      assert.ok((await page.locator(selector).boundingBox()).x >= stage.width - 1)
+    }
+  } else {
+    assert.ok(await page.isVisible('.brand') && await page.isVisible('#name'))
+    assert.ok((await page.locator('footer').boundingBox()).height <= 152)
+  }
+  // Let the stage's ResizeObserver lay out the canvas before sampling its position.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+  for (const selector of selectors) {
+    const rect = await page.locator(selector).boundingBox()
+    assert.ok(rect && rect.x >= 0 && rect.y >= 0 && rect.x+rect.width <= width+1 && rect.y+rect.height <= height+1,
+      selector+' must fit '+width+'×'+height)
+  }
+}
+
+async function checkBoard(page, {tap,back,touch,line}) {
+  const ink = (x,y) => page.locator('#mask').evaluate((canvas,[x,y]) =>
+    [...canvas.getContext('2d').getImageData(x,y,1,1).data],[x,y])
+  const red = [239,53,103,255], blue = [38,159,218,255]
+  const board = '#boardTool[data-tool=board]'
+  const mask = await ink(480,500)
+  await tap(board)
+  await page.locator('#boardPen').waitFor()
+  assert.ok(await page.isVisible('#mask'))
+  assert.equal(await page.getAttribute('#boardColor','type'),'color')
+  assert.ok(await page.isDisabled('#undo'),'the board has its own undo history')
+  const blank = await ink(336,500), hole = await ink(480,500), outside = await ink(144,500)
+  const bounds = await page.locator('#image').boundingBox()
+  const pen = (x,y) => [bounds.x+bounds.width*x,bounds.y+bounds.height*y]
+  const zoom = await page.innerText('#zoom')
+  const pinch = async () => {
+    await touch('touchStart',[pen(.35,.5)])
+    await touch('touchStart',[pen(.35,.5),pen(.65,.5)])
+    await touch('touchMove',[pen(.15,.5),pen(.75,.5)])
+    await touch('touchEnd',[])
+  }
+  await pinch()
+  assert.notEqual(await page.innerText('#zoom'),zoom)
+  assert.ok(await page.isDisabled('#undo'),'pinch zoom must cancel the initial pen dab')
+  assert.deepEqual(await ink(336,500),blank)
+  await tap('#fit')
+
+  await tap('#boardPen')
+  const chip = page.locator('#boardPalette button[aria-pressed=false]').first()
+  const preset = await chip.getAttribute('data-color')
+  await chip.tap()
+  assert.equal(await page.inputValue('#boardColor'),preset)
+  await page.fill('#boardSize','22')
+  await page.fill('#boardColor','#ef3567')
+  await line(pen(.1,.5),pen(.9,.5))
+  assert.deepEqual(await ink(336,500),red)
+  assert.deepEqual(await ink(480,500),hole)
+  assert.deepEqual(await ink(144,500),outside)
+  await tap('#undo')
+  assert.deepEqual(await ink(336,500),blank)
+  assert.ok(await page.isDisabled('#clear'))
+  await tap('#redo')
+  assert.deepEqual(await ink(336,500),red)
+  await tap('#boardErase')
+  await line(pen(.32,.5),pen(.38,.5))
+  assert.deepEqual(await ink(336,500),blank)
+  await tap('#undo')
+  assert.deepEqual(await ink(336,500),red)
+  await tap('#clear')
+  assert.deepEqual(await ink(336,500),blank)
+  await tap('#undo')
+  assert.deepEqual(await ink(336,500),red)
+
+  // Rotate a live drawing, edit in landscape, then return to portrait.
+  const controls = ['#boardPen','#boardErase','#boardPalette','#boardColor','#boardSize','#boardDone',
+    '#undo','#redo','#clear','#redraw']
+  await pinch()
+  const portrait = await page.locator('#image').boundingBox()
+  await checkLayout(page,812,375,controls)
+  await tap('#boardPen')
+  assert.deepEqual(await ink(336,500),red)
+  await page.fill('#boardColor','#269fda')
+  const wide = await page.locator('#image').boundingBox()
+  const across = x => [wide.x+wide.width*x,wide.y+wide.height*.38]
+  await line(across(.3),across(.7))
+  assert.deepEqual(await ink(480,380),blue)
+  await checkLayout(page,390,844,controls)
+  const restored = await page.locator('#image').boundingBox()
+  for (const key of ['x','y','width','height']) {
+    assert.ok(Math.abs(portrait[key]-restored[key])<1,'rotation should preserve zoom and position: '+key)
+  }
+  await tap('#fit')
+  assert.deepEqual(await ink(480,380),blue)
+  assert.deepEqual(await ink(336,500),red)
+  await back()
+  await page.locator('#boardDone').waitFor({state:'hidden'})
+  assert.ok(await page.isHidden('#confirm'))
+  assert.deepEqual(await ink(480,500),mask)
+  await tap(board)
+  assert.deepEqual(await ink(336,500),red)
+  assert.deepEqual(await ink(480,380),blue)
+  await checkLayout(page,320,600,controls)
+  await tap('#boardDone')
+  await checkLayout(page,390,844,[board])
+  assert.deepEqual(await ink(480,500),mask)
+
+  // Drawing persists between submissions, even if this attachment was removed.
+  await tap(board)
+  await tap('#redraw')
+  await page.locator('#disclosure').filter({hasText:'草稿'}).waitFor()
+  assert.equal(await page.locator('#drawSketch').count(),0)
+  const preview = () => page.locator('#sendReference').evaluate(canvas => canvas.toDataURL())
+  const drawing = await preview()
+  await tap('#removeReference')
+  assert.ok(await page.isHidden('#sendReference'))
+  assert.ok(await page.isDisabled('#generate'))
+  await tap('#closeGenerate')
+  if (await page.isVisible('#boardDone')) await tap('#boardDone')
+  await tap('#redraw')
+  await page.locator('#disclosure').filter({hasText:'草稿'}).waitFor()
+  assert.equal(await preview(),drawing)
+}
+
 async function run() {
   const executablePath = process.env.PIXELLOCK_CHROMIUM || [
     chromium.executablePath(),
@@ -76,7 +273,7 @@ async function run() {
     await page.addInitScript(fakeAndroid)
     await page.route('**/*',route => {
       const url = new URL(route.request().url())
-      if (url.origin !== origin || !/^\/(?:(mobile|js|assets)\/[\w.-]+|sketch\.css)$/.test(url.pathname)) {
+      if (url.origin !== origin || !/^\/(mobile|js|assets)\/[\w.-]+$/.test(url.pathname)) {
         errors.push('Unrecognized resource: '+url.origin)
         return route.abort()
       }
@@ -86,6 +283,7 @@ async function run() {
     await page.goto(origin+'/mobile/index.html')
     await page.locator('#name:not(:empty)').waitFor()
     const tap = selector => page.locator(selector).tap()
+    const back = () => page.evaluate(() => { void window.mobileBack() })
     const stage = await page.locator('#image').boundingBox()
     const screen = await page.context().newCDPSession(page)
     const touch = (type,points) => screen.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(([x,y],id)=>({x,y,id}))})
@@ -98,6 +296,8 @@ async function run() {
     const pixel = (x,y) => page.evaluate(([x,y]) => [...document.querySelector('#image').getContext('2d').getImageData(x,y,1,1).data],[x,y])
     const size = await page.innerText('#zoom')
     await page.screenshot({path:path.join(output,'android-home.png')})
+    if (await page.isEnabled('#boardTool')) await tap('#boardTool')
+    assert.ok(await page.isHidden('#boardPen'),'the board requires a selection')
     const a = at(.35,.4)
     await touch('touchStart',[a])
     await touch('touchStart',[a,at(.65,.4)])
@@ -135,6 +335,8 @@ async function run() {
     assert.equal((await selection()).visible,false)
     await line(at(.25,.25),at(.75,.75))
     assert.deepEqual(await selection(),shown,'drawing with the mask hidden must show the new rectangle')
+    await checkBlendHelp(page, back)
+    assert.deepEqual(await selection(),shown,'blend help must leave the rectangle and mask intact')
     await tap('[data-tool=protect]')
     await page.touchscreen.tap(...at(.5,.5))
     const before = await Promise.all([pixel(12,12),pixel(480,500),pixel(335,395)])
@@ -196,7 +398,8 @@ async function run() {
     await page.evaluate(() => { phoneTest.mode='pending' })
     await tap('#generate')
     await page.waitForFunction(() => phoneTest.requests.length===2)
-    assert.ok(await page.isDisabled('#drawSketch'))
+    assert.ok(await page.isDisabled('#replaceReference'))
+    assert.ok(await page.isDisabled('#removeReference'))
     assert.equal(await page.evaluate(()=>phoneTest.requests[1].prompt),'')
     assert.deepEqual(await page.evaluate(async()=>{
       const src = phoneTest.requests[1]
@@ -205,31 +408,12 @@ async function run() {
     }),[true,1536,768,255,153,0,255,0,0,0,0])
     await tap('#stop')
     await page.locator('#progress').filter({hasText:'已取消'}).waitFor()
-    await tap('#drawSketch')
-    await page.locator('#sketchInk').waitFor()
-    assert.ok(await page.isDisabled('#sketchUse'))
-    const bounds = await page.locator('#sketchInk').boundingBox()
-    const pen = (x,y) => [bounds.x+bounds.width*x,bounds.y+bounds.height*y]
-    await line(pen(.01,.5),pen(.99,.5))
-    await tap('#sketchUndo')
-    assert.ok(await page.isDisabled('#sketchUse'))
-    await tap('#sketchRedo')
-    await tap('#sketchClear')
-    assert.ok(await page.isDisabled('#sketchUse'))
-    await tap('#sketchUndo')
-    await tap('#sketchErase')
-    await line(pen(.01,.5),pen(.99,.5))
-    assert.ok(await page.isDisabled('#sketchUse'))
-    await tap('#sketchPen')
-    await line(pen(.01,.5),pen(.99,.5))
-    await tap('#sketchUse')
-    assert.match(await page.innerText('#disclosure'),/手绘草稿/)
-    await tap('#drawSketch')
-    await tap('#sketchClear')
-    await tap('#sketchCancel')
+    await tap('#closeGenerate')
+    await checkBoard(page,{tap,back,touch,line})
+    assert.deepEqual(await pixel(335,395),before[2])
     await upload('#replaceReference',{name:'invalid.png',mimeType:'image/png',buffer:Buffer.from('not an image')})
     await page.locator('#generationError').filter({hasText:'已保留'}).waitFor()
-    assert.equal(await page.innerText('#referenceLabel'),'草稿')
+    assert.match(await page.innerText('#referenceLabel'),/草稿/)
     assert.equal(await page.evaluate(()=>phoneTest.requests.length),2)
     await page.evaluate(() => { phoneTest.mode='success' })
     await tap('#generate')
@@ -238,21 +422,22 @@ async function run() {
       const {reference,mask,sketch,prompt} = phoneTest.requests[2]
       const read = value => Imaging.decode(new Blob([Uint8Array.from(atob(value),c=>c.charCodeAt(0))]))
       const [a,b] = await Promise.all([read(reference),read(mask)])
-      let ink = 0, outside = 0, colorful = 0
+      let red = 0, blue = 0, outside = 0, unexpected = 0
       for (let i=0;i<a.data.length;i+=4) {
-        const value = a.data[i]
-        if (value===0) {
-          ink++
-          if (!b.data[i]) outside++
-        }
-        if (a.data[i+1]!==value || a.data[i+2]!==value || ![0,255].includes(value) || a.data[i+3]!==255) colorful++
+        const r = a.data[i], g = a.data[i+1], bChannel = a.data[i+2]
+        if (a.data[i+3] !== 255) unexpected++
+        if (r === 239 && g === 53 && bChannel === 103) red++
+        else if (r === 38 && g === 159 && bChannel === 218) blue++
+        else if (r === g && g === bChannel) continue
+        else unexpected++
+        if (!b.data[i]) outside++
       }
-      return {sketch,prompt,ink,outside,colorful,same:a.width===b.width && a.height===b.height}
+      return {sketch,prompt,red,blue,outside,unexpected,same:a.width===b.width && a.height===b.height}
     })
-    assert.ok(ink.ink>0 && ink.same && ink.sketch)
+    assert.ok(ink.red>0 && ink.blue>0 && ink.same && ink.sketch)
     assert.equal(ink.prompt,'')
     assert.equal(ink.outside,0)
-    assert.equal(ink.colorful,0)
+    assert.equal(ink.unexpected,0)
     assert.equal(await page.evaluate(() => phoneTest.requests[2].selection.rectangular),false)
     assert.equal(await page.evaluate(() => phoneTest.requests[2].config.model),'studio-image')
     assert.deepEqual(await pixel(12,12),before[0])
@@ -289,6 +474,8 @@ async function run() {
     await page.setInputFiles('#file',{name:'round.png',mimeType:'image/png',buffer:bytes})
     await page.locator('#name').filter({hasText:'round'}).waitFor()
     assert.deepEqual(await pixel(335,395),[255,0,170,255])
+    assert.deepEqual(await pixel(336,500),[255,0,170,255],'export must not include the red guide stroke')
+    assert.deepEqual(await pixel(480,380),[255,0,170,255],'export must not include the blue guide stroke')
     await page.touchscreen.tap(...at(.5,.5))
     await tap('#redraw')
     assert.ok(await page.isHidden('#viewReference'))
@@ -316,15 +503,9 @@ async function run() {
     await expectBlankApi()
     await tap('#cancelApi')
     for (const [width,height] of [[320,600],[812,375],[390,844]]) {
-      await page.setViewportSize({width,height})
-      await page.waitForFunction(()=>document.body.clientWidth===window.innerWidth)
-      for (const selector of ['#save','#redraw','#continueEdit','#apiSettings']) {
-        const rect = await page.locator(selector).boundingBox()
-        assert.ok(rect && rect.x >= 0 && rect.y >= 0 && rect.x+rect.width <= width+1 && rect.y+rect.height <= height+1,selector)
-      }
+      await checkLayout(page,width,height,['#save','#redraw','#continueEdit','#apiSettings','#boardTool'])
     }
     // Hardware back should close the foremost sheet before asking to exit.
-    const back = () => page.evaluate(() => { void window.mobileBack() })
     await tap('#options')
     await back()
     await page.locator('#adjust').waitFor({state:'hidden'})
@@ -340,7 +521,7 @@ async function run() {
     await tap('#positive')
     await page.waitForFunction(() => phoneTest.exited)
     assert.deepEqual(errors,[])
-    console.log('Mobile checks passed: touch masks, history, credentials, API protocols, references, sketches, cancel, protected pixels, PNG, rounds, layouts, back and unsaved edits.')
+    console.log('Mobile checks passed: touch masks, blend help, history, credentials, API protocols, references, color board, rotation, cancel, protected pixels, PNG, rounds, layouts, back and unsaved edits.')
   } finally { await browser.close() }
 }
 

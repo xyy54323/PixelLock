@@ -346,7 +346,8 @@ final class ApiClient {
             if (sketch) {
                 instruction += "Image 2 is a hand-drawn sketch at the same coordinates as image 1. " +
                         "Turn the sketch into a finished subject at the indicated position. Follow its outline, pose, " +
-                        "layout, proportions and scale together with the user's instructions. Omit all sketch guides. ";
+                        "layout, proportions, scale and color placement together with the user's instructions. " +
+                        "Ignore the neutral paper background and omit all sketch guides. ";
             } else {
                 instruction += "Prioritize the user's stated use for image 2. Otherwise identify whether it is a sketch or a subject reference. " +
                         "For a sketch, render a finished subject following its outline, pose, composition and proportions, without guide lines. " +
@@ -399,7 +400,7 @@ final class ApiClient {
         } else {
             instruction += "根据图2生成成品。" + guide;
             if (sketch) {
-                instruction += "图2是与图1逐点对应的手绘草稿。结合文字要求，在图1对应位置按草稿的轮廓、姿态、布局、比例和大小绘制完整成品，不保留草稿辅助线。";
+                instruction += "图2是与图1逐点对应的手绘草稿。结合文字要求，在图1对应位置按草稿的轮廓、姿态、布局、比例、大小和局部配色绘制完整成品。忽略草稿的中性底色，不保留辅助线。";
             } else {
                 instruction += "优先遵循用户文字指定的参考用途，否则自行判断图2是草稿还是实物参考。" +
                         "若为草稿，按草稿的轮廓、姿态、构图和比例生成完整成品，不保留辅助线。" +

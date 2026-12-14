@@ -34,7 +34,7 @@ header { height:60px; background:var(--app); padding:0 var(--side); border-botto
 header button { font-size:14px; color:#d9dde2 }
 header svg { width:18px; height:18px }
 #save { padding:0 13px; min-height:38px; color:var(--accent); border-color:#c2f57044; background:#c2f57010 }
-main { min-width:0; min-height:0; display:grid; grid-template-rows:46px minmax(0,1fr) 54px; background:var(--canvas) }
+main { min-width:0; min-height:0; display:grid; grid-template-rows:42px minmax(0,1fr) 44px; background:var(--canvas) }
 .info { padding:0 var(--side); font-size:12px; color:#acb2be }
 #name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; letter-spacing:.25px }
 #round { border-radius:5px; padding:2px 6px; background:#26292f; color:#c4c9d2; white-space:nowrap; font-size:11px }
@@ -50,33 +50,47 @@ main { min-width:0; min-height:0; display:grid; grid-template-rows:46px minmax(0
 #peekLabel { top:12px }
 #toast { top:70px; z-index:5 }
 #actions { padding:0 calc(var(--side) - 4px); gap:1px; color:#c9cdd5 }
-#actions button { font-size:13px }
+#actions button { font-size:13px; flex:none }
 #overlay[aria-pressed=true] { color:var(--accent) }
 #overlay svg, #backRound svg { width:17px }
-footer { padding:13px var(--side) max(14px,env(safe-area-inset-bottom)); background:var(--app); border-top:1px solid var(--line); min-width:0 }
-nav { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px }
-nav button { height:62px; padding:0; color:#bdc2cc; flex-direction:column; font-size:12px; gap:5px; border-radius:13px }
-nav svg { width:23px; height:23px }
-nav button[aria-pressed=true], #toggleApiKey[aria-pressed=true] { background:#c2f57016; color:var(--accent) }
+footer { padding:6px var(--side) max(8px,env(safe-area-inset-bottom)); background:var(--app); border-top:1px solid var(--line); min-width:0 }
+nav { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:3px }
+nav button { height:46px; padding:0; color:#bdc2cc; flex-direction:column; font-size:12px; gap:2px; border-radius:9px }
+nav svg { width:19px; height:19px }
+nav button[aria-pressed=true], #toggleApiKey[aria-pressed=true], #boardTools>.icon[aria-pressed=true] { background:#c2f57016; color:var(--accent) }
 nav button[data-tool=protect][aria-pressed=true] { background:#80cfff16; color:var(--blue) }
-#parameters { margin-top:7px; color:#c6cbd3; height:46px; gap:13px; font-size:13px }
-#parameters label { flex:none }
-#parameters output { min-width:52px; font-size:13px; text-align:right; font-variant-numeric:tabular-nums }
+#parameters, #inkParameters { color:#c6cbd3; height:44px; gap:10px; font-size:13px; min-width:0 }
+#parameters label, #inkParameters label { flex:none }
+#parameters output, #inkParameters output { min-width:45px; font-size:12px; text-align:right; font-variant-numeric:tabular-nums }
+#boardTool { position:relative }
+#boardTool.hasInk::after { content:''; position:absolute; top:4px; right:12%; background:var(--accent); width:6px; height:6px; border-radius:50% }
+#boardTools { gap:3px; height:46px; min-width:0 }
+#boardTools>.icon { width:42px }
+#boardPalette { min-width:0; flex:1; overflow-x:auto; gap:0; scrollbar-width:none; touch-action:pan-x }
+#boardPalette::-webkit-scrollbar { display:none }
+#boardPalette button { flex:none; width:39px; padding:0 }
+#boardPalette button::after { content:''; width:25px; height:25px; background:var(--ink); border:1px solid #ffffff30; border-radius:50% }
+#boardPalette button[aria-pressed=true]::after { box-shadow:0 0 0 2px var(--app),0 0 0 4px var(--accent) }
+.customInk { position:relative; display:grid; place-items:center; width:42px; height:44px; flex:none }
+.customInk::before { position:absolute; content:''; width:32px; height:32px; border-radius:50%; background:conic-gradient(#ff5959,#ffdf44,#79e495,#35bbe7,#9c77ff,#ff5959) }
+#boardColor { position:relative; background:transparent; width:42px; height:44px; border:none; padding:10px 9px }
+#boardColor::-webkit-color-swatch-wrapper { padding:0 }
+#boardColor::-webkit-color-swatch { border:2px solid var(--app); border-radius:50% }
 #options { margin-right:-8px }
 #toolHint { flex:1; font-size:13px; color:var(--muted) }
 input[type=range] { width:100%; min-width:0; height:42px; appearance:none; margin:0; background:linear-gradient(to right, var(--accent) var(--pct), #42474f var(--pct)) center / 100% 4px no-repeat; border:none; padding:0; touch-action:none }
 input[type=range]::-webkit-slider-thumb { appearance:none; width:20px; height:20px; background:var(--accent); border-radius:50%; box-shadow:0 1px 5px #0006 }
-#status { font-size:12px; color:var(--muted); min-height:23px; margin:0 0 9px; display:flex; align-items:center; justify-content:center; text-align:center }
+#status { flex:1; min-width:0; padding:0 3px; font-size:12px; color:var(--muted); text-align:center; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 #status.ok, #verified { color:var(--accent) }
-.primaryActions { gap:10px }
-.primaryActions button { min-height:50px; flex:1; font-size:14px; padding:0 10px; border-radius:13px }
-.primaryActions .primary { flex:1.55; font-size:16px }
+.primaryActions { gap:8px }
+.primaryActions button { min-height:44px; flex:1; font-size:14px; padding:0 9px; border-radius:10px }
+.primaryActions .primary { flex:1.55; font-size:15px }
 #compare { touch-action:none }
 #compare:active { border-color:var(--accent) }
-.hasResult #compare svg { display:none }
-.hasResult .primaryActions .primary { flex:1.22; font-size:14px }
-.hasResult .primaryActions { gap:6px }
-.hasResult .primaryActions button { padding:0 4px }
+:is(.hasResult,.drawingBoard) #compare svg { display:none }
+:is(.hasResult,.drawingBoard) .primaryActions .primary { flex:1.22; font-size:14px }
+:is(.hasResult,.drawingBoard) .primaryActions { gap:6px }
+:is(.hasResult,.drawingBoard) .primaryActions button { padding:0 4px }
 dialog { width:min(100%,510px); max-width:100%; max-height:96%; overflow:auto; overscroll-behavior:contain; margin:auto auto 0; padding:16px 20px max(22px,env(safe-area-inset-bottom)); background:#1e2126; border:1px solid #ffffff12; border-bottom:0; border-radius:23px 23px 0 0; color:inherit; box-shadow:0 -14px 70px #0004 }
 dialog::backdrop { background:#07080bbd }
 dialog[open] { animation:appear .16s ease-out }
@@ -122,11 +136,8 @@ figcaption { text-align:center; font-size:12px; margin-top:5px; color:#c6cbd5 }
 figure canvas { display:block; width:100%; object-fit:contain; height:clamp(90px,17vh,180px); background:#0e1012; border-radius:9px }
 #referenceRow button { min-height:46px }
 #addReference { flex:1.25; border:1px dashed #c2f57088; color:var(--accent); background:#c2f5700a }
-#drawSketch { flex:1 }
 #referenceRow.attached { gap:1px; padding:5px 3px 5px 5px; border-radius:12px; background:#15171b }
 #referenceRow.attached button { padding:0 8px; font-size:13px; min-width:44px }
-#referenceRow.attached #drawSketch { flex:0; background:none; border:0; color:var(--accent) }
-#referenceRow.attached #drawSketch svg { display:none }
 #referenceRow #viewReference { padding:0; justify-content:flex-start; flex:1; color:#d5dbe4; gap:9px }
 #sendReference { display:block; width:54px; height:54px; border-radius:7px; object-fit:contain; background:#0d0f11 }
 #removeReference { color:#ffbda9 }
@@ -136,6 +147,21 @@ figure canvas { display:block; width:100%; object-fit:contain; height:clamp(90px
 #progress { margin:0; max-width:58% }
 .meter { display:grid; grid-template-columns:1fr auto; align-items:center }
 .meter input { grid-column:1/-1 }
+#blendHelp { margin:0 0 0 4px; color:#bac1cb }
+#blendHelp[aria-expanded=true] { color:var(--accent); background:#c2f57015 }
+#adjust[open] { animation:none }
+#blendHelpText {
+  position:fixed;z-index:15;width:max-content;max-width:calc(100vw - 16px);padding:10px 12px;
+  border:1px solid #474e59;border-radius:10px;background:#272b32;box-shadow:0 8px 30px #0008
+}
+#blendHelpText::before {
+  content:'';position:absolute;left:var(--tip-center);bottom:-6px;width:10px;height:10px;
+  background:inherit;transform:translateX(-50%) rotate(45deg);border:solid #474e59;border-width:0 1px 1px 0
+}
+#blendHelpText.below::before {top:-6px;bottom:auto;border-width:1px 0 0 1px}
+#blendHelpText p {color:#dce0e6;font-size:13px;line-height:1.6;margin:0}
+#blendHelpText p+p {margin-top:4px}
+#blendHelpText strong {margin-right:8px;color:var(--accent);font-weight:600}
 .adjustActions button, #confirm button { flex:1 }
 #verified { gap:7px; font-size:13px; margin:12px 0 }
 #done { width:100% }
@@ -145,11 +171,6 @@ figure canvas { display:block; width:100%; object-fit:contain; height:clamp(90px
 @media (max-height:720px) {
   header { height:51px }
   main { grid-template-rows:39px minmax(0,1fr) 44px }
-  footer { padding-top:8px; padding-bottom:9px }
-  nav button { height:54px }
-  #parameters { margin-top:3px; height:41px }
-  #status { margin-bottom:5px }
-  .primaryActions button { min-height:46px }
 }
 @media (max-width:360px) {
   header { gap:1px }
@@ -158,22 +179,76 @@ figure canvas { display:block; width:100%; object-fit:contain; height:clamp(90px
   .brand { gap:6px; font-size:17px }
   .brand img { width:26px }
   #parameters { gap:9px }
-  .hasResult .primaryActions button { font-size:13px }
+  :is(.hasResult,.drawingBoard) .primaryActions button { font-size:13px }
+  #actions button:not(.icon) { padding-inline:5px }
+  #actions .icon { width:40px }
+  #backRound svg { display:none }
   .apiActions { gap:5px }
   .apiActions button { font-size:13px; padding:0 8px }
   dialog { padding-left:14px; padding-right:14px }
 }
-@media (orientation:landscape) and (min-width:540px) {
-  body { grid-template-columns:minmax(0,1fr) clamp(244px,34vw,340px); grid-template-rows:50px minmax(0,1fr) }
-  header { grid-column:1/-1 }
-  footer { display:flex; flex-direction:column; justify-content:center; gap:9px; padding:10px; border-top:0; border-left:1px solid var(--line); overflow:auto }
-  nav { gap:2px }
-  #parameters { gap:6px }
-  #status { margin:0 }
-  .hasResult .primaryActions { flex-wrap:wrap }
-  .hasResult .primaryActions .primary { flex-basis:100% }
-  main { grid-template-rows:38px minmax(0,1fr) 43px }
-  .info, #actions { padding:0 12px }
+@media (orientation:landscape) and (min-width:500px) {
+  /* Give the image the full height. Keep all editing actions in one side column. */
+  body {
+    grid-template-columns:minmax(0,1fr) clamp(226px,30vw,304px);
+    grid-template-rows:44px auto minmax(0,1fr)
+  }
+  main { display:contents }
+  #stage { grid-column:1; grid-row:1/-1; border-right:1px solid var(--line) }
+  .brand, header .grow, #name, #round, #zoom { display:none }
+  header { grid-column:2; grid-row:1; height:44px; padding:0 46px 0 4px; justify-content:space-around; gap:1px; border:0; box-shadow:inset 0 -1px var(--line) }
+  header button, header #save { font-size:13px; padding-inline:7px; gap:4px }
+  header button svg { width:16px; height:16px }
+  header #save { min-height:34px }
+  .info { grid-column:2; grid-row:1; z-index:1; justify-self:end; padding:0 }
+  #fit { min-width:44px; padding:0 }
+  #fit svg { width:18px; height:18px }
+  #actions { grid-column:2; grid-row:2; justify-content:space-evenly; position:relative; padding:0 3px; gap:0; background:var(--app) }
+  #actions button, #actions .icon { padding:0 4px; min-width:40px; width:auto; font-size:12px }
+  #backRound svg { display:none }
+  #overlay { gap:3px }
+  #status { position:absolute; bottom:0; left:0; width:100%; height:0; overflow:hidden }
+  footer {
+    grid-column:2; grid-row:3; display:flex; flex-direction:column; justify-content:safe center;
+    gap:6px; padding:6px 9px; border-top:1px solid var(--line); overflow:auto
+  }
+  footer>* { flex:none }
+  nav { grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px }
+  #parameters,#inkParameters { gap:6px }
+  #boardTools { display:grid; grid-template-columns:44px 44px 1fr 44px; grid-template-rows:44px 44px; height:96px; gap:6px }
+  #boardPalette { grid-row:2; grid-column:1/-1 }
+  .customInk { grid-column:4 }
+  .primaryActions { gap:6px }
+  .primaryActions button, .primaryActions .primary { padding:0 5px; font-size:13px; gap:4px }
+  :is(.hasResult,.drawingBoard) #compare { flex:0 0 40px; padding:0; font-size:0; gap:0 }
+  :is(.hasResult,.drawingBoard) #compare svg { display:block }
+  :is(.hasResult,.drawingBoard) .primaryActions button { font-size:13px; padding:0 3px }
+  :is(.hasResult,.drawingBoard) #redraw svg { display:none }
+
+  #adjust[open] {
+    display:grid; width:min(94vw,640px); padding:6px 18px 12px; column-gap:10px;
+    grid-template-columns:repeat(6,minmax(0,1fr)); align-items:center
+  }
+  #adjust>.heading { grid-column:1/-1; margin-bottom:6px }
+  #adjust>.meter { grid-column:span 3; margin:0 }
+  #adjust>.meter:first-of-type { margin-right:8px }
+  #adjust>.meter:last-of-type { margin-left:8px }
+  #adjust>.adjustActions { grid-column:1/5; grid-row:4; gap:10px }
+  #verified { grid-column:1/-1; grid-row:3; margin:0 0 9px }
+  #adjust .adjustActions button { padding:0 4px; font-size:13px }
+  #adjust #done { grid-column:5/7; grid-row:4 }
 }
-@media(max-height:370px) and (orientation:landscape) { footer { justify-content:flex-start; gap:2px } }
+@media (orientation:landscape) and (min-width:500px) and (min-height:340px) {
+  #actions { padding-bottom:23px }
+  #status { height:22px }
+}
+@media (orientation:landscape) and (min-width:500px) and (max-height:310px) {
+  footer { padding-block:4px; gap:2px }
+  nav { gap:2px }
+  nav button { height:43px; min-height:40px }
+  #boardTools { height:88px; gap:0 }
+  #adjust[open] { padding-block:2px 6px }
+  #adjust>.meter, #adjust>.heading { margin:0 }
+  #blendHelpText p { font-size:12px; line-height:1.4 }
+}
 @media(min-width:600px) and (orientation:portrait) { footer { padding-inline:max(36px,calc(50% - 290px)) } }

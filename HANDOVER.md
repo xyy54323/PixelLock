@@ -2,6 +2,13 @@
 
 公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
 
+## 2026-12-14 · 双端 1.1.6 画板、横屏和融合说明
+
+- Android 1.1.6（versionCode 7）与 Windows 共用 `js/board.js`。主画布选区完成后点「画板」，可用 16 种预设色、自定义颜色、笔刷大小和橡皮。撤销、重做、清空按当前模式区分。退回选区保留本轮笔迹，双指缩放回滚首指临时笔迹。重绘只发送落在当前修改区且不受保护的草稿，支持仅本次移除或换成照片。导出不含草稿。旧版手机草稿弹窗及打包条目已移除。
+- 竖屏底栏在 390 × 844 下由 225 px 减到 149 px。宽度至少 500 px 的横屏将操作集中到右侧，左侧画布用满可用高度，隐藏应用标题和文件名。触摸视口保存缩放倍率及中心点，旋转时按新尺寸恢复。按适应按钮重新居中。
+- 两端使用 `js/blend-help.js` 在问号上方或下方浮动显示向内羽化和不透明度两项说明。没有固定说明栏，点外部、再点问号或返回可收起，桌面另支持悬停。按钮和滑块不随气泡移动。
+- 98 项单元测试、4 组桌面端到端测试和 APK 解包后的移动端测试通过。覆盖横竖屏来回切换、气泡定位、画笔和蒙版的独立历史、生成预览及导出隔离。双端安装包已在本机与手机上覆盖安装，未更换 Android 签名。GitHub Releases 本次未更新。
+
 ## 2026-12-14 · MIT 开源许可与 README
 
 - 根目录 [LICENSE](LICENSE) 采用 GitHub 标准 MIT 文本，版权署名为 `2026 xyy54323`。`package.json` 和锁文件根包声明 `MIT`。保留 `private: true` 防止误发到 npm，GitHub 仓库公开。第三方组件沿用原许可，README 保留红帆船参考照片的作者和 CC0 来源。
@@ -59,7 +66,7 @@
 | `index.html`、`style.css`、`js/editor.js`、`js/viewport.js` | 桌面编辑器、候选图、画布交互与轮次管理 |
 | `mobile/` | 触屏界面、手势、选区显示、局部重绘、原生通信与分块导出 |
 | `android/src/local/pixellock/mobile/` | Android WebView 本地资源、文件选择器、HTTPS 请求和 Android Keystore |
-| `js/generation.js`、`js/api-settings.js`、`js/board.js`、`js/sketch.js` | 桌面生成流程、共用 API 设置、桌面彩色画板和手机草稿弹窗 |
+| `js/generation.js`、`js/api-settings.js`、`js/board.js`、`js/blend-help.js` | 桌面生成流程、共用 API 设置、彩色画板与融合说明 |
 | `js/imaging.js`、`js/patch.js` | 图片解码、裁剪、蒙版转换、生成图回贴及局部校色 |
 | `js/align-worker.js`、`js/alignment.js` | 排除选区后估计位移、旋转及等比缩放 |
 | `js/masks.js`、`js/composite.js`、`js/png.js` | 双蒙版、撤销重做、向内羽化、像素校验和 RGBA 导出 |

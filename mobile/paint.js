@@ -18,7 +18,6 @@ class Repaint {
       this.referenceFile.value = ''
       if (file) this.loadReference(file)
     }
-    this.drawSketch.onclick = () => this.loadReference(null)
     this.removeReference.onclick = () => this.setReference(null)
     const preview = document.getElementById('referenceView'), large = document.getElementById('referenceLarge')
     this.viewReference.onclick = () => {
@@ -49,9 +48,8 @@ class Repaint {
     this.generationError.hidden = true
     this.controls()
     try {
-      const result = file ? await Imaging.reference(file)
-        : await Sketch.draw(this.photo,this.guide,this.sketch ? this.reference : null)
-      if (this.reading === token && this.dialog.open && result) this.setReference(result,!file)
+      const result = await Imaging.reference(file)
+      if (this.reading === token && this.dialog.open && result) this.setReference(result)
     } catch (error) {
       if (this.reading !== token || !this.dialog.open) return
       this.generationError.textContent = (this.reference ? '未更换，已保留原参考图。' : '未添加参考图。')+
@@ -77,9 +75,9 @@ class Repaint {
     this.sendReference.height = image?.height || 1
     if (image) this.sendReference.getContext('2d').putImageData(image,0,0)
     this.referenceLabel.textContent = sketch ? '草稿' : '参考图'
-    this.drawLabel.textContent = sketch ? '改草稿' : '画草稿'
+    this.removeReference.textContent = sketch ? '本次移除' : '移除'
     this.promptLabel.textContent = image ? '补充说明（可选）' : '想改什么？'
-    this.prompt.placeholder = sketch ? '按草稿的轮廓和位置生成。可补充主体、颜色和材质。' :
+    this.prompt.placeholder = sketch ? '按画板草稿的位置、轮廓和配色生成。可补充主体和材质。' :
       image ? '可按参考图替换主体，也可按草稿生成。例如，按草稿画一艘帆船。' : this.promptHint
     this.describeUpload()
     this.controls()
@@ -88,7 +86,7 @@ class Repaint {
     const busy = !!(this.running || this.reading)
     this.generate.disabled = busy || !this.config?.hasKey || (!this.reference && !this.prompt.value.trim())
     this.referenceAction.textContent = this.reading ? '正在读取…' : '添加参考图'
-    this.addReference.disabled = this.drawSketch.disabled = this.replaceReference.disabled =
+    this.addReference.disabled = this.replaceReference.disabled =
       this.viewReference.disabled = this.removeReference.disabled = busy
     this.generate.hidden = !!this.running
     this.stop.hidden = !this.running
@@ -141,6 +139,8 @@ class Repaint {
       }
       this.dimensions.textContent = '发送范围 · '+w+' × '+h
       Object.assign(this,{doc,crop,photo:visible,guide,canceled:false})
+      const sketch = doc.board?.reference(crop.box,guide)
+      if (sketch) this.setReference(sketch,true)
       this.update({})
       this.configure.disabled = true
       this.dialog.showModal()

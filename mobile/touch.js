@@ -1,7 +1,9 @@
 class TouchCanvas {
-  constructor(changed) {
+  constructor(changed,inkChanged) {
     this.changed = changed
-    for (const id of ['stage','art','image','mask','rectangle','cursor','zoom','size','overlay','peekLabel']) {
+    this.inkChanged = inkChanged
+    this.inkColor = '#ff644f'
+    for (const id of ['stage','art','image','mask','rectangle','cursor','zoom','size','boardSize','overlay','peekLabel']) {
       this[id] = document.getElementById(id)
     }
     this.pointers = new Map()
@@ -17,7 +19,7 @@ class TouchCanvas {
     }
     this.stage.oncontextmenu = e => e.preventDefault()
     window.addEventListener('blur', () => this.cancel())
-    new ResizeObserver(() => { if (this.doc) { this.cancel(); this.fit() } }).observe(this.stage)
+    new ResizeObserver(() => this.resize()).observe(this.stage)
   }
   load(doc,keep = false) {
     this.cancel()
@@ -34,10 +36,32 @@ class TouchCanvas {
     this.tint()
   }
   fit() {
+    this.focus = null
+    this.resize(true)
+  }
+  resize(force = false) {
     if (!this.doc) return
-    this.fitScale = Math.max(.001,Math.min((this.stage.clientWidth-20)/this.w, this.stage.clientHeight/this.h,8))
-    this.scale = this.fitScale
-    this.layout((this.stage.clientWidth-this.w*this.scale)/2,(this.stage.clientHeight-this.h*this.scale)/2)
+    const width = this.stage.clientWidth, height = this.stage.clientHeight
+    if (!force && width === this.stageWidth && height === this.stageHeight) return
+    this.cancel()
+    this.stageWidth = width
+    this.stageHeight = height
+    // The WebView can report a collapsed stage during rotation. Leave the
+    // last transform intact until the editor has usable dimensions again.
+    if (width <= 20 || height <= 0) return
+    this.fitScale = Math.min((width-20)/this.w,height/this.h,8)
+    const {x,y,zoom} = this.focus || {x:this.w/2,y:this.h/2,zoom:1}
+    this.scale = Math.min(32,this.fitScale*zoom)
+    this.layout(width/2-x*this.scale,height/2-y*this.scale)
+  }
+  rememberFocus() {
+    // Save only user navigation. Intermediate resize events must not shift
+    // the intended center or compound zoom rounding and edge clamping.
+    this.focus = {
+      x:(this.stageWidth/2-this.left)/this.scale,
+      y:(this.stageHeight/2-this.top)/this.scale,
+      zoom:this.scale/this.fitScale
+    }
   }
   layout(left,top) {
     const width = this.w*this.scale, height = this.h*this.scale
@@ -62,13 +86,15 @@ class TouchCanvas {
     this.peeking = peek
     this.peekLabel.hidden = !peek
     this.showMask(this.visible)
-    this.image.getContext('2d').putImageData(peek ? this.doc.base : this.doc.result,0,0)
+    const source = peek || this.tool === 'board' ? this.doc.base : this.doc.result
+    this.image.getContext('2d').putImageData(source,0,0)
   }
   tint(left = 0,top = 0,right = this.w,bottom = this.h) {
     const x = Math.max(0,Math.floor(left)), y = Math.max(0,Math.floor(top))
     const w = Math.min(this.w,Math.ceil(right))-x, h = Math.min(this.h,Math.ceil(bottom))-y
     if (w <= 0 || h <= 0) return
     const {edit,protect} = this.doc
+    const board = this.tool === 'board' && this.doc.board
     // Bound transient allocations even when refreshing a full-resolution mask.
     for (let row = y; row < y+h; row += 128) {
       const rows = Math.min(128,y+h-row)
@@ -77,7 +103,9 @@ class TouchCanvas {
       for (let j = 0; j < rows; j++) {
         let p = (row+j)*this.w+x
         for (let i = j*w, end = i+w; i<end; i++,p++) {
-          pixels[i] = protect[p] ? 0xbafccb73 : edit[p] ? 0x9570f5c2 : 0
+          if (board) {
+            pixels[i] = protect[p] ? 0xc5453017 : !edit[p] ? 0xb8171411 : board.pixel(p) || 0x61ffffff
+          } else pixels[i] = protect[p] ? 0xbafccb73 : edit[p] ? 0x9570f5c2 : 0
         }
       }
       this.mask.getContext('2d').putImageData(part,x,row)
@@ -95,7 +123,8 @@ class TouchCanvas {
     return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,span:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
   }
   start(e) {
-    if (e.button !== 0 || this.peeking || !this.doc || document.querySelector('dialog[open]')) return
+    if (e.button !== 0 || this.peeking || !this.doc || this.stageWidth <= 20 || !this.stageHeight ||
+      document.querySelector('dialog[open]')) return
     this.stage.setPointerCapture(e.pointerId)
     const pos = this.local(e)
     this.pointers.set(e.pointerId,pos)
@@ -112,7 +141,11 @@ class TouchCanvas {
     const tool = hit ? this.tool : 'pan'
     this.drag = {tool,start:pt,last:pt,visible:this.visible}
     if (tool !== 'pan') {
-      this.doc.history.begin()
+      if (tool === 'board') {
+        this.drag.ink = this.inkColor
+        this.drag.diameter = Number(this.boardSize.value)
+        this.doc.board.begin()
+      } else this.doc.history.begin()
       this.showMask(true)
     }
     this.move(e)
@@ -125,6 +158,7 @@ class TouchCanvas {
       const pair = this.pair(), {span,anchor,scale} = this.pinch
       this.scale = Math.max(this.fitScale*.8,Math.min(32,scale*pair.span/span))
       this.layout(pair.x-anchor.x*this.scale,pair.y-anchor.y*this.scale)
+      this.rememberFocus()
       return
     }
     const d = this.drag
@@ -132,6 +166,7 @@ class TouchCanvas {
     const pt = this.point(pos)
     if (d.tool === 'pan') {
       this.layout(pos.x-d.start.x*this.scale,pos.y-d.start.y*this.scale)
+      this.rememberFocus()
     } else if (d.tool === 'rect') {
       const x = Math.min(this.w,Math.max(0,pt.x)),y = Math.min(this.h,Math.max(0,pt.y))
       this.rectangle.hidden = false
@@ -140,12 +175,15 @@ class TouchCanvas {
         width:Math.abs(x-d.start.x)*this.scale+'px',height:Math.abs(y-d.start.y)*this.scale+'px'
       })
     } else {
-      const diameter = Number(this.size.value), r = diameter/2+2
-      this.doc.history.line(d.tool,d.last.x,d.last.y,pt.x,pt.y,diameter)
+      const drawing = d.tool === 'board'
+      const diameter = drawing ? d.diameter : Number(this.size.value), r = diameter/2+2
+      if (drawing) this.doc.board.line(d.last.x,d.last.y,pt.x,pt.y,diameter,d.ink)
+      else this.doc.history.line(d.tool,d.last.x,d.last.y,pt.x,pt.y,diameter)
       this.tint(Math.min(pt.x,d.last.x)-r,Math.min(pt.y,d.last.y)-r,
         Math.max(pt.x,d.last.x)+r,Math.max(pt.y,d.last.y)+r)
       this.cursor.hidden = false
-      this.cursor.dataset.tool = d.tool
+      this.cursor.dataset.tool = drawing && !d.ink ? 'erase' : d.tool
+      this.cursor.style.borderColor = d.ink || ''
       Object.assign(this.cursor.style,{
         left:pos.x+'px',top:pos.y+'px',width:diameter*this.scale+'px',height:diameter*this.scale+'px'
       })
@@ -168,6 +206,10 @@ class TouchCanvas {
     this.drag = null
     this.rectangle.hidden = this.cursor.hidden = true
     if (!d || d.tool === 'pan') return
+    if (d.tool === 'board') {
+      if (this.doc.board.commit()) this.inkChanged()
+      return
+    }
     const rect = d.tool === 'rect'
     if (rect) this.doc.history.rect(d.start.x,d.start.y,d.last.x,d.last.y)
     if (!this.doc.history.commit()) return
@@ -179,7 +221,8 @@ class TouchCanvas {
   }
   rollback() {
     if (this.drag && this.drag.tool !== 'pan') {
-      this.doc.history.cancel()
+      if (this.drag.tool === 'board') this.doc.board.cancel()
+      else this.doc.history.cancel()
       this.showMask(this.drag.visible)
       this.tint()
     }

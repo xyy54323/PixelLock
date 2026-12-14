@@ -136,7 +136,7 @@ public final class MainActivity extends Activity {
         if ("GET".equals(req.getMethod()) && url.startsWith(ORIGIN + "/")
                 && (!req.isForMainFrame() || HOME.equals(url))) {
             String path = url.substring(ORIGIN.length() + 1);
-            if (path.matches("mobile/index\\.html|sketch\\.css|(?:mobile|js)/[a-zA-Z0-9_-]+\\.(?:js|css)|assets/mark\\.svg")) {
+            if (path.matches("mobile/index\\.html|(?:mobile|js)/[a-zA-Z0-9_-]+\\.(?:js|css)|assets/mark\\.svg")) {
                 String mime = path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css"
                         : path.endsWith(".svg") ? "image/svg+xml" : "text/html";
                 Map<String,String> headers = new HashMap<>();

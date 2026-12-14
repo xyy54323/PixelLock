@@ -155,6 +155,21 @@ input[type=range] {grid-column:1 / -1;appearance:none;width:100%;height:14px;mar
 input[type=range]::-webkit-slider-thumb {appearance:none;background:var(--accent);width:12px;height:12px;border-radius:50%;box-shadow:0 1px 3px #0005}
 #blendReset {height:24px;width:26px}
 #blendReset svg {width:15px}
+#blendHelp {width:26px;height:24px;margin-left:3px}
+#blendHelp svg {width:16px;height:16px}
+#blendHelp[aria-expanded=true] {color:var(--accent)}
+#blendHelpText {
+  position:fixed;z-index:15;width:max-content;max-width:calc(100vw - 16px);padding:10px 12px;
+  border:1px solid #474e59;border-radius:10px;background:#272b32;box-shadow:0 8px 30px #0008
+}
+#blendHelpText::before {
+  content:'';position:absolute;left:var(--tip-center);bottom:-6px;width:10px;height:10px;
+  background:inherit;transform:translateX(-50%) rotate(45deg);border:solid #474e59;border-width:0 1px 1px 0
+}
+#blendHelpText.below::before {top:-6px;bottom:auto;border-width:1px 0 0 1px}
+#blendHelpText p {color:#dce0e6;font-size:13px;line-height:1.6;margin:0}
+#blendHelpText p+p {margin-top:4px}
+#blendHelpText strong {margin-right:8px;color:var(--accent);font-weight:600}
 .verify {margin:16px 18px 18px;padding:14px;border-radius:10px;background:#212821;border:1px solid #c2f57020}
 .verify .row {gap:7px;margin-bottom:12px;color:var(--accent)}
 .verify h2 {font-size:13px;color:var(--text)}

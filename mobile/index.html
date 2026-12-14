@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#181a1e">
   <title>叠像</title>
   <link rel="stylesheet" href="mobile.css">
-  <link rel="stylesheet" href="../sketch.css">
   <script defer src="../js/icons.js"></script>
+  <script defer src="../js/blend-help.js"></script>
   <script defer src="../js/masks.js"></script>
   <script defer src="../js/composite.js"></script>
   <script defer src="../js/png.js"></script>
@@ -17,7 +17,7 @@
   <script defer src="../js/api-settings.js"></script>
   <script defer src="bridge.js"></script>
   <script defer src="touch.js"></script>
-  <script defer src="../js/sketch.js"></script>
+  <script defer src="../js/board.js"></script>
   <script defer src="paint.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -49,7 +49,7 @@
       <button id="undo" class="icon" aria-label="撤销" data-icon="undo" disabled></button>
       <button id="redo" class="icon" aria-label="重做" data-icon="redo" disabled></button>
       <button id="clear" disabled>清空</button>
-      <span class="grow"></span>
+      <span id="status" role="status"></span>
       <button id="backRound" data-icon="undo" hidden>上轮</button>
       <button id="overlay" data-icon="eye" aria-pressed="true">蒙版</button>
     </div>
@@ -60,8 +60,22 @@
       <button data-tool="protect" data-icon="shield">保护</button>
       <button data-tool="erase" data-icon="erase">擦除</button>
       <button data-tool="rect" data-icon="rect">框选</button>
+      <button data-tool="board" id="boardTool" data-icon="pencil">画板</button>
       <button data-tool="pan" data-icon="hand">移动</button>
     </nav>
+    <div id="boardTools" class="row" role="group" aria-label="画板工具" hidden>
+      <button id="boardPen" class="icon" aria-label="画笔" data-icon="pencil" aria-pressed="true"></button>
+      <button id="boardErase" class="icon" aria-label="橡皮" data-icon="erase" aria-pressed="false"></button>
+      <div id="boardPalette" class="row" role="group" aria-label="常用颜色，可左右滑动"></div>
+      <label class="customInk">
+        <input type="color" id="boardColor" value="#ff644f" aria-label="自定义画笔颜色">
+      </label>
+    </div>
+    <div id="inkParameters" class="row" hidden>
+      <label id="inkLabel" for="boardSize">画笔</label>
+      <input type="range" min="1" max="160" id="boardSize" value="10" aria-label="草稿笔刷大小">
+      <output for="boardSize" id="inkDiameter"></output>
+    </div>
     <div id="parameters" class="row">
       <label for="size" id="sizeLabel">画笔</label>
       <input type="range" min="1" max="500" id="size" value="80" aria-label="画笔大小">
@@ -69,10 +83,10 @@
       <span id="toolHint" hidden></span>
       <button id="options" class="icon" aria-label="融合与选区设置" data-icon="tune"></button>
     </div>
-    <div id="status" role="status">单指涂抹修改区，双指缩放或移动</div>
     <div class="row primaryActions">
       <button id="compare" class="outline" data-icon="compare" disabled>按住对比</button>
       <button id="continueEdit" class="outline" hidden>继续编辑</button>
+      <button id="boardDone" class="outline" hidden>完成绘画</button>
       <button id="redraw" class="primary" data-icon="spark">局部重绘</button>
     </div>
   </footer>
@@ -94,7 +108,6 @@
         <canvas id="sendReference" width="1" height="1"></canvas>
         <span id="referenceLabel"></span>
       </button>
-      <button id="drawSketch" class="outline" data-icon="brush"><span id="drawLabel">画草稿</span></button>
       <button id="replaceReference" hidden>更换</button>
       <button id="removeReference" hidden>移除</button>
     </div>
@@ -116,7 +129,13 @@
     <canvas id="referenceLarge"></canvas>
   </dialog>
   <dialog id="adjust" aria-labelledby="adjustTitle">
-    <div class="heading"><h2 id="adjustTitle">选区与融合</h2><button id="closeAdjust" class="icon" data-icon="close" aria-label="关闭"></button></div>
+    <div class="heading">
+      <h2 id="adjustTitle">选区与融合</h2>
+      <button id="blendHelp" class="icon" data-icon="help" aria-label="查看融合设置说明" aria-expanded="false" aria-controls="blendHelpText"></button>
+      <span class="grow"></span>
+      <button id="closeAdjust" class="icon" data-icon="close" aria-label="关闭"></button>
+    </div>
+    <div id="blendHelpText" role="note" hidden></div>
     <label class="meter">向内羽化 <output id="featherValue" for="feather"></output>
       <input id="feather" type="range" min="0" max="100" value="8">
     </label>
@@ -127,7 +146,6 @@
       <button class="outline" id="selectAll" data-icon="rect">全选</button>
       <button class="outline" id="loadDemo" data-icon="reset">载入示例</button>
     </div>
-    <p>绿色是修改区，蓝色是保护区。生成后按住对比查看本轮原图，点「继续编辑」可在合成图上修改下一处。</p>
     <div id="verified" data-icon="verified"></div>
     <button id="done" class="primary">完成</button>
   </dialog>

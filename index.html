@@ -6,6 +6,7 @@
   <title>叠像 · PixelLock</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="js/icons.js"></script>
+  <script defer src="js/blend-help.js"></script>
   <script defer src="js/masks.js"></script>
   <script defer src="js/composite.js"></script>
   <script defer src="js/png.js"></script>
@@ -162,7 +163,13 @@
       </label>
     </section>
     <section>
-      <div class="heading"><h2>融合设置</h2><button class="icon" id="blendReset" title="重置融合设置" aria-label="重置融合设置" data-icon="reset"></button></div>
+      <div class="heading">
+        <h2>融合设置</h2>
+        <button id="blendHelp" class="icon" data-icon="help" aria-label="查看融合设置说明" aria-expanded="false" aria-controls="blendHelpText"></button>
+        <span class="grow"></span>
+        <button class="icon" id="blendReset" title="重置融合设置" aria-label="重置融合设置" data-icon="reset"></button>
+      </div>
+      <div id="blendHelpText" role="note" hidden></div>
       <label class="slider">向内羽化 <output for="feather"></output>
         <input type="range" min="0" max="100" value="8" id="feather" aria-label="向内羽化">
       </label>
