@@ -80,6 +80,7 @@ test('status checks ChatGPT login and paginated image generation capability with
   assert.deepEqual(status.sent.map(m => m.method), [
     'initialize', 'initialized', 'account/read', 'experimentalFeature/list', 'experimentalFeature/list'
   ])
+  assert.equal(status.params('initialize').clientInfo.version, require('../package.json').version)
   assert.deepEqual(status.params('account/read'), { refreshToken: false })
   assert.equal(status.sent.at(-1).params.cursor, 'page2')
   const key = await run({ account: { type: 'apiKey' } })

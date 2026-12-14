@@ -2,11 +2,12 @@
 
 公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
 
-## 2026-12-14 · 首个 GitHub Release 与项目首页
+## 2026-12-14 · 双端版本号与去船预览
 
-- [首个公开版本](https://github.com/xyy54323/PixelLock/releases/tag/release-1) 使用统一标签 `release-1`。两个客户端独立编号，发布文件为 `PixelLock-Setup-0.5.2.exe`、`PixelLock-Android-1.1.2.apk` 和 `SHA256SUMS.txt`。Windows x64 安装包未签名，Android APK 已签名。更新时按平台核对构建版本及签名，再对照 GitHub 附件的 SHA-256。
+- [首个公开版本](https://github.com/xyy54323/PixelLock/releases/tag/v1.1.2) 统一使用 `v1.1.2`，对应 `PixelLock-Setup-1.1.2.exe`、`PixelLock-Android-1.1.2.apk` 和 `PixelLock-1.1.2-SHA256SUMS.txt`。Windows x64 安装包未签名，Android 沿用已签名的 1.1.2 APK。Windows 安装程序、应用文件、内置 package.json 和 Codex 连接使用同一版本号。版本改动通过 84 项单元测试和三组桌面测试。
+- 去船右图用校色后的最终导出裁剪，资源名为 `docs/images/boat-corrected.png`。核对 1600 × 1000 完整导出图从 (14, 537) 起的 384 × 384 区域，逐像素一致。与左图相比改变 17,228 个像素，选区外变化为 0。原先名为 `boat-final.png` 的本地文件是校色前的中间结果。
 - README 面向使用者，包含下载入口、Windows 对比视图录屏、去船前后同一区域的图片和 Android 触屏操作预览。素材位于 `docs/images/`，使用内置灯塔示例及此前的去船结果。桌面动图采用 APNG，首帧保留分屏对比。手机截图来自移动版界面的触屏模拟。
-- 后续换版需同步检查 README 下载链接、`windows.svg` 和 `android.svg` 上的版本号及安装要求。构建、签名、测试流程保留在本文。此次只更新文档和发布素材，客户端代码与 `107945c` 相同。
+- 后续发布使用 `v主版本.次版本.修订号`，同步核对 README 下载链接、下载按钮上的版本号、安装包属性、签名与发布附件的 SHA-256。
 
 ## 2026-12-14 · Windows 0.5.2 与 Android 1.1.2
 

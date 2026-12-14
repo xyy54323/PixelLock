@@ -188,7 +188,7 @@ function session({ cwd, request, signal, progress, transport = openTransport, ti
     try {
       deadline(30000)
       io = transport({cwd, onMessage:handle, onError:finish})
-      call('initialize',{clientInfo:{name:'pixellock',title:'PixelLock',version:'0.2.0'}})
+      call('initialize',{clientInfo:{name:'pixellock',title:'PixelLock',version:require('../package.json').version}})
     } catch (err) { finish(err) }
   })
 }

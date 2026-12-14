@@ -9,9 +9,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/xyy54323/PixelLock/releases/download/release-1/PixelLock-Setup-0.5.2.exe"><img src="docs/images/windows.svg" width="164" alt="下载 Windows 64 位安装包 0.5.2"></a>
+  <a href="https://github.com/xyy54323/PixelLock/releases/download/v1.1.2/PixelLock-Setup-1.1.2.exe"><img src="docs/images/windows.svg" width="164" alt="下载 Windows 64 位安装包 1.1.2"></a>
   &nbsp;
-  <a href="https://github.com/xyy54323/PixelLock/releases/download/release-1/PixelLock-Android-1.1.2.apk"><img src="docs/images/android.svg" width="164" alt="下载 Android 8.0 及以上版本 APK 1.1.2"></a>
+  <a href="https://github.com/xyy54323/PixelLock/releases/download/v1.1.2/PixelLock-Android-1.1.2.apk"><img src="docs/images/android.svg" width="164" alt="下载 Android 8.0 及以上版本 APK 1.1.2"></a>
 </p>
 
 <p align="center">
@@ -33,9 +33,9 @@
 
 把船身、桅杆和倒影一起涂进选区，输入「去掉小船，沿着周围的波纹补全水面」。叠像会自动对齐生成图，根据周围的水色校正局部偏色，再把选区内的结果合成到原图上。
 
-| 原图 | 去除小船后 |
+| 原图 | 去除小船并自动校色后 |
 | :---: | :---: |
-| ![原图中的帆船和水面倒影](docs/images/boat-before.png) | ![移除帆船和倒影后，同一位置的水纹与反光](docs/images/boat-after.png) |
+| ![原图中的帆船和水面倒影](docs/images/boat-before.png) | ![移除帆船和倒影后，同一位置的水纹与反光](docs/images/boat-corrected.png) |
 
 ### 用草稿指定位置和形状
 
@@ -55,8 +55,8 @@
 
 | 平台 | 安装 | 可用的编辑方式 |
 | --- | --- | --- |
-| Windows 64 位 | [下载安装程序](https://github.com/xyy54323/PixelLock/releases/download/release-1/PixelLock-Setup-0.5.2.exe)，运行后选择安装位置 | 本机 Codex、兼容图片编辑的 API、离线导入已有生成图 |
-| Android 8.0 及以上 | [下载 APK](https://github.com/xyy54323/PixelLock/releases/download/release-1/PixelLock-Android-1.1.2.apk)，在手机上打开安装 | 兼容图片编辑的 API |
+| Windows 64 位 | [下载安装程序](https://github.com/xyy54323/PixelLock/releases/download/v1.1.2/PixelLock-Setup-1.1.2.exe)，运行后选择安装位置 | 本机 Codex、兼容图片编辑的 API、离线导入已有生成图 |
+| Android 8.0 及以上 | [下载 APK](https://github.com/xyy54323/PixelLock/releases/download/v1.1.2/PixelLock-Android-1.1.2.apk)，在手机上打开安装 | 兼容图片编辑的 API |
 
 1. **连接模型**　点「API」，填写服务商的接口地址和密钥，点「获取模型」或直接填写图像编辑模型名，再点「保存并使用」。Windows 用户也可在「AI 生成」里选择已登录并支持生图的本机 Codex。
 2. **圈出要改的部分**　打开图片，用「修改」涂抹或「框选」画出绿色区域。选区外自动保留。想在选区内保留文字、人脸等细节，用「保护」把它们标蓝。
