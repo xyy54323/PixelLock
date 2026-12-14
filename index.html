@@ -17,6 +17,7 @@
   <script defer src="js/shortcuts.js"></script>
   <script defer src="js/settings.js"></script>
   <script defer src="js/board.js"></script>
+  <script defer src="js/brush-picker.js"></script>
   <script defer src="js/generation.js"></script>
   <script defer src="js/viewport.js"></script>
   <script defer src="js/editor.js"></script>
@@ -60,7 +61,7 @@
       </div>
       <button id="overlay" class="subtle" data-icon="eye" title="显示或隐藏蒙版" aria-pressed="false">蒙版<kbd aria-hidden="true"></kbd></button>
       <div class="switch" id="boardTools" role="group" aria-label="草稿工具">
-        <button id="boardPen" data-icon="pencil" aria-pressed="true" title="画笔">画笔</button>
+        <button id="boardPen" data-icon="pencil" aria-pressed="true" title="选择画笔" aria-haspopup="dialog" aria-controls="brushDialog"><span id="brushName">圆笔</span></button>
         <button id="boardErase" data-icon="erase" aria-pressed="false" title="擦除草稿">橡皮</button>
       </div>
       <button class="outline" id="boardDone" title="保留草稿并返回编辑区 (Esc)">完成绘画</button>
@@ -189,6 +190,10 @@
   </aside>
   <input id="files" type="file" accept="image/png,image/jpeg,image/webp" hidden>
   <div id="toast" role="status" hidden></div>
+  <dialog id="brushDialog" aria-labelledby="brushTitle">
+    <div class="heading"><h2 id="brushTitle">选择画笔</h2><button class="icon" id="closeBrush" data-icon="close" aria-label="关闭"></button></div>
+    <div id="brushTypes"></div>
+  </dialog>
   <dialog id="generateDialog" aria-labelledby="generationTitle">
     <div class="heading">
       <h2 id="generationTitle" data-icon="spark">局部重绘</h2>

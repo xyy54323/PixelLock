@@ -360,10 +360,68 @@ async function exercise(app, page) {
   assert.ok(await dialog.isHidden())
   assert.ok(await page.isVisible('#mask'))
   const blank = await ink(118,850), hole = await ink(145,850), outside = await ink(65,850)
+  const picker = page.locator('#brushDialog')
+  const chooseBrush = async brush => {
+    await click('#boardPen')
+    await picker.locator('button[data-brush='+brush+']').click()
+    await picker.waitFor({state:'hidden'})
+    assert.equal(await page.getAttribute('#boardPen','data-brush'),brush)
+    assert.equal(await page.getAttribute('#boardPen','aria-pressed'),'true')
+    assert.equal(await page.getAttribute('#boardErase','aria-pressed'),'false')
+  }
+  assert.equal(await page.getAttribute('#boardPen','data-brush'),'round')
   await click('#boardPen')
+  await picker.waitFor()
+  const previews = await picker.locator('button[data-brush] canvas').evaluateAll(canvases => {
+    const strokes = new Set()
+    for (const canvas of canvases) {
+      const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)
+      if (new Set(new Uint32Array(pixels.data.buffer)).size > 1) strokes.add(canvas.toDataURL())
+    }
+    return strokes.size
+  })
+  assert.equal(previews,4,'each brush should have its own nonblank preview')
+  await click('#closeBrush')
+  await picker.waitFor({state:'hidden'})
+  assert.equal(await page.getAttribute('#boardPen','data-brush'),'round')
   await input('#boardSize',12)
   await input('#boardColor','#ef3567')
+  const maskPixels = () => page.locator('#mask').evaluate(canvas => canvas.toDataURL())
+  const clean = await maskPixels()
+  await chooseBrush('spray')
+  const region = await page.locator('#image').boundingBox()
+  await page.mouse.move(region.x + 118 * region.width / 1600, region.y + .85 * region.height)
+  const dab = await page.locator('#footprint').evaluate(canvas => {
+    const scale = parseFloat(canvas.parentElement.style.width) / document.querySelector('#image').width
+    const {width,height} = canvas
+    const rgba = canvas.getContext('2d').getImageData(0,0,width,height).data
+    return {
+      x:Math.round(parseFloat(canvas.style.left) / scale),y:Math.round(parseFloat(canvas.style.top) / scale),
+      width,height,ink:Array.from(rgba.filter((_,i) => i % 4 === 3),Boolean)
+    }
+  })
+  assert.ok(dab.ink.some(Boolean))
+  await page.mouse.down()
+  await page.mouse.up()
+  const actual = await page.locator('#mask').evaluate((canvas,{x,y,width,height}) => {
+    const data = canvas.getContext('2d').getImageData(x,y,width,height).data
+    return Array.from(data.filter((_,i) => i % 4 === 3),alpha => alpha === 255)
+  },dab)
+  assert.deepEqual(actual,dab.ink,'spray hover pixels must match the painted dab')
+  await click('#undo')
   await stroke(55,230,850)
+  const spray = await maskPixels()
+  assert.ok(spray !== clean,'spray should paint inside the selection')
+  assert.deepEqual(await ink(145,850),hole)
+  assert.deepEqual(await ink(65,850),outside)
+  await click('#undo')
+  assert.ok(await maskPixels() === clean)
+  await click('#redo')
+  assert.ok(await maskPixels() === spray,'redo should replay the exact spray pattern')
+  await click('#undo')
+  await chooseBrush('round')
+  await stroke(55,230,850)
+  assert.ok(await maskPixels() !== spray,'round and spray must produce different strokes')
   assert.deepEqual(await ink(118,850),red)
   assert.deepEqual(await ink(145,850),hole)
   assert.deepEqual(await ink(65,850),outside)
@@ -375,6 +433,9 @@ async function exercise(app, page) {
   assert.notDeepEqual(await ink(145,827),blue)
   await click('#redo')
   assert.deepEqual(await ink(145,827),blue)
+  await click('#boardErase')
+  await chooseBrush('marker')
+  assert.equal(await text('#brushName'),'马克笔')
   await click('#boardErase')
   await stroke(115,121,850)
   assert.deepEqual(await ink(118,850),blank)
@@ -443,7 +504,7 @@ async function run() {
     await installMock(app)
     await exercise(app, page)
     assert.deepEqual(errors, [])
-    console.log('Codex desktop checks passed: submission, crop, mask, failure, cancel, compositing, restore, continued edits and color board input.')
+    console.log('Codex desktop checks passed: submission, crop, mask, failure, cancel, compositing, restore, continued edits, brush previews and color board input.')
   } finally {
     await app.close()
   }

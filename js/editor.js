@@ -6,6 +6,7 @@
   const number = n => n.toLocaleString('zh-CN')
   const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))
   const view = new Viewport({ changed: masksChanged, inkChanged })
+  const brushes = new BrushPicker(() => boardPen(false))
   const generation = new Generation(installGenerated, notify)
   const shortcuts = generation.settings.shortcuts
   const ranges = all('input[type=range]')
@@ -107,6 +108,8 @@
   function boardPen(erase) {
     if (view.drag) return
     view.erasingInk = erase
+    view.brushType = brushes.type
+    $('brushName').textContent = brushes.name
     $('boardPen').setAttribute('aria-pressed', !erase)
     $('boardErase').setAttribute('aria-pressed', erase)
     $('boardSizeLabel').textContent = erase ? '橡皮大小' : '画笔大小'
@@ -533,7 +536,7 @@
   }
   $('boardColor').oninput = () => pickColor($('boardColor').value)
   pickColor($('boardColor').value)
-  $('boardPen').onclick = () => boardPen(false)
+  $('boardPen').onclick = () => { if (!view.drag) brushes.open() }
   $('boardErase').onclick = () => boardPen(true)
   $('boardClear').onclick = () => command('clear')
   $('boardDone').onclick = () => setTool('edit')

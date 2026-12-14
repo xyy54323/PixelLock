@@ -143,6 +143,7 @@ class TouchCanvas {
     if (tool !== 'pan') {
       if (tool === 'board') {
         this.drag.ink = this.inkColor
+        this.drag.brushType = this.brushType
         this.drag.diameter = Number(this.boardSize.value)
         this.doc.board.begin()
       } else this.doc.history.begin()
@@ -177,7 +178,7 @@ class TouchCanvas {
     } else {
       const drawing = d.tool === 'board'
       const diameter = drawing ? d.diameter : Number(this.size.value), r = diameter/2+2
-      if (drawing) this.doc.board.line(d.last.x,d.last.y,pt.x,pt.y,diameter,d.ink)
+      if (drawing) this.doc.board.line(d.last.x,d.last.y,pt.x,pt.y,diameter,d.ink,d.brushType)
       else this.doc.history.line(d.tool,d.last.x,d.last.y,pt.x,pt.y,diameter)
       this.tint(Math.min(pt.x,d.last.x)-r,Math.min(pt.y,d.last.y)-r,
         Math.max(pt.x,d.last.x)+r,Math.max(pt.y,d.last.y)+r)

@@ -75,7 +75,7 @@ try {
     # Stage only the mobile UI and shared editor modules. Never copy a profile,
     # the signing keys, Electron code, or desktop test fixtures into the APK.
     $files = @('LICENSE', 'mobile/index.html', 'mobile/mobile.css', 'mobile/bridge.js',
-        'mobile/touch.js', 'mobile/paint.js', 'mobile/app.js', 'assets/mark.svg', 'js/board.js', 'js/blend-help.js')
+        'mobile/touch.js', 'mobile/paint.js', 'mobile/app.js', 'assets/mark.svg', 'js/board.js', 'js/brush-picker.js', 'js/blend-help.js')
     foreach ($module in 'masks','composite','png','imaging','patch','alignment','align-worker','api-settings','icons','demo') {
         $files += "js/$module.js"
     }

@@ -4,6 +4,7 @@
   const tools = [...document.querySelectorAll('[data-tool]')]
   let doc, previous, dirty = false, toastTimer, blendTimer
   const view = new TouchCanvas(changed,inkChanged)
+  const brushes = new BrushPicker(() => boardPen(false))
   const repaint = new Repaint(install,notify)
   const idle = () => !view.pointers.size && !view.peeking && !document.querySelector('dialog[open]')
   function notify(message) {
@@ -56,9 +57,10 @@
   }
   function boardPen(erase) {
     view.inkColor = erase ? null : $('boardColor').value
+    view.brushType = brushes.type
     $('boardPen').setAttribute('aria-pressed',!erase)
     $('boardErase').setAttribute('aria-pressed',erase)
-    $('inkLabel').textContent = erase ? '橡皮' : '画笔'
+    $('inkLabel').textContent = erase ? '橡皮' : brushes.name
   }
   function tool(mode) {
     if (view.pointers.size || view.peeking) return
@@ -285,7 +287,7 @@
     $('boardPalette').append(chip)
   }
   $('boardColor').oninput = () => pickInk($('boardColor').value)
-  $('boardPen').onclick = () => boardPen(false)
+  $('boardPen').onclick = $('inkLabel').onclick = () => { if (idle()) brushes.open() }
   $('boardErase').onclick = () => boardPen(true)
   $('boardSize').oninput = () => setRange('boardSize','inkDiameter')
   $('boardDone').onclick = () => tool('edit')

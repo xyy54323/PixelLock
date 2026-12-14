@@ -21,6 +21,100 @@ function fixture(width = 8, height = 5) {
 const rgba = word => [...new Uint8Array(Uint32Array.of(word).buffer)];
 const colorAt = (image, p) => [...image.data.subarray(4 * p, 4 * p + 4)];
 
+const brushes = ['round', 'pencil', 'marker', 'spray'];
+
+function footprint(board, width, height, type, x, y, diameter) {
+  const pixels = new Uint8Array(width * height);
+  board.preview(x, y, diameter, type, (row, left, right) => {
+    assert.ok(row >= 0 && row < height && left >= 0 && right <= width && left < right);
+    pixels.fill(1, row * width + left, row * width + right);
+  });
+  return pixels;
+}
+
+test('all brush previews match the actual dab, including image edges, one-pixel taps and erasers', () => {
+  const w = 101, h = 75;
+  for (const type of brushes) {
+    for (const [x, y, diameter] of [[24, 40, 1], [40, 30, 2], [0, 0, 9], [100.5, 74, 30], [50.5, 34, 62]]) {
+      const { board, stroke } = fixture(w, h);
+      const tip = footprint(board, w, h, type, x, y, diameter);
+      const round = footprint(board, w, h, 'round', x, y, diameter);
+      assert.equal(board.canUndo, false);
+      assert.equal(stroke(x, y, x, y, diameter, '#1d90ff', type), true);
+      for (let p = 0; p < tip.length; p++) {
+        assert.equal(Number(!!board.pixel(p)), tip[p], type);
+        assert.ok(!tip[p] || round[p]);
+      }
+      stroke(x, y, x, y, diameter, '#1d90ff');
+      stroke(x, y, x, y, diameter, null, type);
+      assert.equal(board.hasInk, false);
+    }
+  }
+});
+
+test('pencil is narrow and grainy, marker has a slanted chisel, spray thins toward its outer edge', () => {
+  const w = 101, { board } = fixture(w, w);
+  const [round, pencil, marker, spray] = brushes.map(type => footprint(board, w, w, type, 50.5, 50.5, 98));
+  const index = (dx, dy) => (50 + dy) * w + 50 + dx;
+  assert.equal(marker[index(36, -18)], 1);
+  assert.equal(marker[index(36, 18)], 0);
+  assert.equal(marker[index(-36, 18)], 1);
+  let core = 0, missing = 0, inner = 0, outer = 0, rim = 0;
+  for (let y = -50; y <= 50; y++) {
+    for (let x = -50; x <= 50; x++) {
+      const r = Math.hypot(x,y), p = index(x,y);
+      if (r < 15) {
+        core++;
+        missing += 1 - pencil[p];
+        inner += spray[p];
+      }
+      if (r >= 30) assert.equal(pencil[p], 0);
+      if (r >= 30 && round[p]) { rim++; outer += spray[p]; }
+    }
+  }
+  assert.ok(missing > 0 && missing < core * .35);
+  assert.ok(inner > core * .6 && outer > 0 && outer < rim * .15);
+});
+
+test('brush rendering is independent of collinear event subdivision and direction', () => {
+  for (const type of brushes) {
+    const render = steps => {
+      const { board, box, guide } = fixture(160, 97);
+      const at = i => [8.5 + 144 * i, 11.5 + 72 * i];
+      board.begin();
+      for (let i = 0; i < Math.abs(steps); i++) {
+        const from = steps > 0 ? i / steps : 1 + i / steps;
+        board.line(...at(from), ...at(from + 1 / steps), 27, '#114477', type);
+      }
+      board.commit();
+      return board.reference(box, guide);
+    };
+    const whole = render(1);
+    assert.deepEqual(render(16), whole, type);
+    assert.deepEqual(render(-1), whole, type);
+  }
+});
+
+test('textured ink preserves original RGB, mask holes and upload pixels through undo and redo', () => {
+  for (const type of brushes) {
+    const { board, box, guide, edit, protect, stroke } = fixture(90, 25);
+    for (let p = 0; p < edit.length; p++) {
+      if (p % 90 < 10) edit[p] = 0;
+      if (p % 90 >= 30 && p % 90 < 45) protect[p] = 255;
+    }
+    stroke(-20, 12, 105, 12, 20, '#6C02f8', type);
+    const reference = board.reference(box, guide), paper = colorAt(reference, 0);
+    for (let p = 0; p < edit.length; p++) {
+      if (!edit[p] || protect[p]) assert.equal(board.pixel(p), 0);
+      assert.deepEqual(colorAt(reference, p), board.pixel(p) ? [108, 2, 248, 255] : paper);
+    }
+    board.undo();
+    assert.equal(board.reference(box, guide), null);
+    board.redo();
+    assert.deepEqual(board.reference(box, guide), reference);
+  }
+});
+
 test('colored strokes use the mask grid across tiles without changing the masks or their history', () => {
   const { board, edit, protect, history, stroke } = fixture(129, 71);
   edit[0] = 0;

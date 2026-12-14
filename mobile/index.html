@@ -18,6 +18,7 @@
   <script defer src="bridge.js"></script>
   <script defer src="touch.js"></script>
   <script defer src="../js/board.js"></script>
+  <script defer src="../js/brush-picker.js"></script>
   <script defer src="paint.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -64,7 +65,7 @@
       <button data-tool="pan" data-icon="hand">移动</button>
     </nav>
     <div id="boardTools" class="row" role="group" aria-label="画板工具" hidden>
-      <button id="boardPen" class="icon" aria-label="画笔" data-icon="pencil" aria-pressed="true"></button>
+      <button id="boardPen" class="icon" aria-label="选择画笔" data-icon="pencil" aria-pressed="true" aria-haspopup="dialog" aria-controls="brushDialog"></button>
       <button id="boardErase" class="icon" aria-label="橡皮" data-icon="erase" aria-pressed="false"></button>
       <div id="boardPalette" class="row" role="group" aria-label="常用颜色，可左右滑动"></div>
       <label class="customInk">
@@ -72,7 +73,7 @@
       </label>
     </div>
     <div id="inkParameters" class="row" hidden>
-      <label id="inkLabel" for="boardSize">画笔</label>
+      <button id="inkLabel" aria-haspopup="dialog" aria-controls="brushDialog">圆笔</button>
       <input type="range" min="1" max="160" id="boardSize" value="10" aria-label="草稿笔刷大小">
       <output for="boardSize" id="inkDiameter"></output>
     </div>
@@ -91,6 +92,10 @@
     </div>
   </footer>
 
+  <dialog id="brushDialog" aria-labelledby="brushTitle">
+    <div class="heading"><h2 id="brushTitle">选择画笔</h2><button class="icon" id="closeBrush" data-icon="close" aria-label="关闭"></button></div>
+    <div id="brushTypes"></div>
+  </dialog>
   <dialog id="generateDialog" aria-labelledby="redrawTitle">
     <div class="heading"><h2 id="redrawTitle" data-icon="spark">局部重绘</h2><button class="icon" id="closeGenerate" data-icon="close" aria-label="关闭"></button></div>
     <button class="service" id="configure">

@@ -13,6 +13,46 @@
     return new Uint32Array(Uint8Array.of(rgb >> 16, rgb >> 8, rgb, 255).buffer)[0];
   }
 
+  // Anchor grain to image pixels so hovering, dragging slowly and receiving
+  // coalesced pointer events all give the same footprint.
+  function grain(x, y) {
+    let n = Math.imul(x, 0x1f123bb5) ^ Math.imul(y, 0x5f356495);
+    n = Math.imul(n ^ (n >>> 16), 0x7feb352d);
+    n = Math.imul(n ^ (n >>> 15), 0x846ca68b);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  }
+
+  // Sweep a rectangular chisel nib tilted up to the right. The two nib
+  // axes and the stroke normal bound the exact convex hull of both ends.
+  function markerTip(dx, dy, radius) {
+    const thin = Math.max(Math.SQRT1_2, radius * .28);
+    const wide = Math.sqrt(radius * radius - thin * thin);
+    const c = 2 / Math.sqrt(5), s = 1 / Math.sqrt(5);
+    const du = dx * c - dy * s, dv = dx * s + dy * c;
+    const normal = wide * Math.abs(dv) + thin * Math.abs(du);
+    return (x, y) => Math.abs(x * c - y * s - du / 2) <= wide + Math.abs(du) / 2 &&
+      Math.abs(x * s + y * c - dv / 2) <= thin + Math.abs(dv) / 2 &&
+      Math.abs(x * dy - y * dx) <= normal;
+  }
+
+  function texturedTip(type, dx, dy, radius) {
+    if (type === 'marker') return markerTip(dx, dy, radius);
+    const pencil = type === 'pencil';
+    if (!pencil && type !== 'spray') throw new RangeError('未知的笔刷类型。');
+    const length2 = dx * dx + dy * dy || 1;
+    const reach = pencil ? Math.max(1, radius * .4) : radius;
+    return (x, y, col, row) => {
+      const t = Math.max(0, Math.min(1, (x * dx + y * dy) / length2));
+      const distance2 = (x - dx * t) ** 2 + (y - dy * t) ** 2;
+      // Keep fine strokes continuous, including a tap on a pixel corner.
+      if (distance2 <= .5) return true;
+      const r2 = distance2 / (reach * reach);
+      if (r2 >= 1) return false;
+      const density = pencil ? .96 - .43 * r2 : .86 * (1 - r2) ** 2;
+      return grain(col, row) < density;
+    };
+  }
+
   // Opaque paper also works on providers that discard transparency. Prefer
   // light gray, unless a neutral pen shade would disappear into that paper.
   function paperColor(data) {
@@ -65,10 +105,31 @@
       this.#pending = new Map();
     }
 
-    line(x0, y0, x1, y1, diameter, color) {
+    #raster(x0, y0, x1, y1, diameter, type, span) {
+      if (type === 'round' || diameter < 2) {
+        this.#grid.raster(x0, y0, x1, y1, diameter, span);
+        return;
+      }
+      const accepts = texturedTip(type, x1 - x0, y1 - y0, diameter / 2);
+      this.#grid.raster(x0, y0, x1, y1, diameter, (y, left, right) => {
+        let start = left;
+        for (let x = left; x < right; x++) {
+          if (accepts(x + .5 - x0, y + .5 - y0, x, y)) continue;
+          if (x > start) span(y, start, x);
+          start = x + 1;
+        }
+        if (start < right) span(y, start, right);
+      });
+    }
+
+    preview(x, y, diameter, type, span) {
+      this.#raster(x, y, x, y, diameter, type, span);
+    }
+
+    line(x0, y0, x1, y1, diameter, color, type = 'round') {
       if (!this.#pending) throw new Error('请先开始绘制草稿。');
       const value = colorWord(color);
-      this.#grid.raster(x0, y0, x1, y1, diameter, (y, left, right) => {
+      this.#raster(x0, y0, x1, y1, diameter, color === null ? 'round' : type, (y, left, right) => {
         const strip = Math.floor(y / SIDE) * this.#columns;
         const row = y * this.#width;
         for (let x = left; x < right;) {

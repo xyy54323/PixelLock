@@ -189,7 +189,7 @@ class Viewport {
       type === 'protect' ? 0x66fcc873 : type === 'erase' ? 0x50ffffff : 0x6070f5c2
     const pixels = this.stampPixels
     pixels.fill(0)
-    this.doc.history.preview(pt.x, pt.y, size, (row, left, right) => {
+    const fill = (row, left, right) => {
       const offset = (row - y) * side - x
       pixels.fill(color, offset + left, offset + right)
       if (type === 'board' || (type === 'edit' && this.doc.protected)) {
@@ -198,7 +198,9 @@ class Viewport {
           if (this.doc.protect[p] || (type === 'board' && !this.doc.edit[p])) pixels[offset + i] = 0
         }
       }
-    })
+    }
+    if (type === 'board' && !this.erasingInk) this.doc.board.preview(pt.x, pt.y, size, this.brushType, fill)
+    else this.doc.history.preview(pt.x, pt.y, size, fill)
     ctx.putImageData(this.stamp, 0, 0)
     const length = side * this.z + 'px'
     Object.assign(canvas.style, {
@@ -242,6 +244,7 @@ class Viewport {
     if (type === 'board') {
       this.doc.board.begin()
       this.drag.ink = this.erasingInk ? null : this.boardColor.value
+      this.drag.brushType = this.brushType
       this.drag.size = Number(this.boardSize.value)
     } else if (drawing) {
       this.doc.history.begin()
@@ -278,7 +281,7 @@ class Viewport {
     } else {
       const { x, y } = d.last
       const size = type === 'board' ? d.size : Number(this.brush.value)
-      if (type === 'board') this.doc.board.line(x, y, pt.x, pt.y, size, d.ink)
+      if (type === 'board') this.doc.board.line(x, y, pt.x, pt.y, size, d.ink, d.brushType)
       else this.doc.history.line(type, x, y, pt.x, pt.y, size)
       const r = size / 2 + 2
       this.tint(Math.min(x, pt.x) - r, Math.min(y, pt.y) - r, Math.max(x, pt.x) + r, Math.max(y, pt.y) + r)
