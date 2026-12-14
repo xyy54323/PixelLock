@@ -27,9 +27,9 @@
       "desktop/**/*",
       "index.html",
       "style.css",
-      "sketch.css",
       "assets/**/*",
-      "js/**/*"
+      "js/**/*",
+      "!js/sketch.js"
     ],
     "win": {
       "icon": "assets/app.ico",

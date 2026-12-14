@@ -58,7 +58,25 @@ nav button[data-tool=protect][aria-pressed=true] {background:#73c8fc18;color:var
 main {position:relative;display:grid;grid-template-rows:62px minmax(0,1fr) 48px;min-width:0;min-height:0;background:#111316}
 .toolbar,footer {display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 20px;gap:4px}
 .toolbar {z-index:1}
-.toolbar>*:last-child, footer>*:last-child {justify-self:end}
+.toolbar :is(#overlay,#boardDone), footer>*:last-child {justify-self:end}
+body:not(.drawingBoard) :is(#boardPanel,#boardTools,#boardDone),
+.drawingBoard :is(.toolbar .switch:not(#boardTools),#overlay,aside section:not(#boardPanel,.verify)) {display:none}
+#boardTool {position:relative}
+#boardTool.hasInk::after {content:"";position:absolute;right:7px;top:7px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+#boardDone {border-color:#c2f57045;color:var(--accent)}
+#boardTools button {min-width:84px}
+#boardPanel .between, .colorPicker {display:flex;align-items:center;gap:8px}
+.colorPicker {padding:4px 9px 4px 5px;border:1px solid #444850;border-radius:7px;background:#141619;cursor:pointer;font:12px Consolas,monospace}
+.colorPicker:hover {border-color:var(--accent)}
+#boardColor {padding:0;border:0;width:24px;height:24px;background:none;cursor:pointer}
+#boardColor::-webkit-color-swatch-wrapper {padding:0}
+#boardColor::-webkit-color-swatch {border:1px solid #ffffff38;border-radius:4px}
+#boardPalette {display:grid;grid-template-columns:repeat(8,1fr);gap:10px 6px;margin:14px 0 24px}
+#boardPalette button {border-radius:50%;width:24px;height:24px;background:var(--chip);border:1px solid #ffffff38;justify-self:center}
+#boardPalette button:is(:hover,[aria-pressed=true]) {outline:2px solid #fff;outline-offset:2px}
+#boardPanel p,#boardPanel small {display:block;font-size:12px;line-height:1.75;color:#adb4bf;margin:18px 0}
+#boardGenerate {width:100%;height:38px}
+#boardPanel small {margin:9px 0 0}
 .switch {padding:3px;border-radius:10px;border:1px solid #ffffff0d;background:#1e2025;gap:1px}
 .switch button {padding:0 15px;height:30px;color:#aaafb9;gap:5px}
 .switch button svg {width:15px;height:15px}
@@ -76,6 +94,7 @@ main {position:relative;display:grid;grid-template-rows:62px minmax(0,1fr) 48px;
 #previewRect {position:absolute;outline:1.5px dashed white;background:#c2f57055;box-shadow:0 0 0 1px #121a18}
 #cursor {position:absolute;transform:translate(-50%,-50%);color:var(--accent);border-radius:50%;outline:1.5px solid currentColor;box-shadow:0 0 0 2.5px #0a1013d9,inset 0 0 0 1px #0a1013a6;pointer-events:none;z-index:2}
 #cursor[data-tool=protect] {color:var(--protect)}
+#cursor[data-tool=board] {color:var(--pen-color);box-shadow:0 0 0 3px #101217,0 0 0 4px #fffc,inset 0 0 0 1px #fff8}
 #cursor[data-tool=erase] {color:white;outline-style:dashed}
 #cursor.single {border-radius:0}
 #cursor.tiny {outline:none;box-shadow:none}
@@ -245,7 +264,7 @@ kbd {text-align:right;color:var(--accent);font:12px "Segoe UI","Microsoft YaHei 
 #addReference svg {width:24px;height:24px}
 #referenceBox.receiving :is(canvas,#addReference) {outline:2px solid var(--accent);outline-offset:-2px}
 #referenceBox .link {padding:0 3px;line-height:20px}
-#drawSketch,#replaceReference {color:var(--accent)}
+#replaceReference {color:var(--accent)}
 figcaption {color:#bfc4ce;margin-top:7px;font-size:12px;line-height:20px}
 #cropSize {margin-left:4px;color:var(--muted)}
 #prompt {resize:vertical;min-height:76px;max-height:170px;display:block;margin:8px 0 10px;width:100%;padding:10px 12px;border-radius:8px;border:1px solid #474b54;outline:none;background:#16181c;color:var(--text);font:inherit;line-height:1.65}

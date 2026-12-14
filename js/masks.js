@@ -108,7 +108,7 @@
     line(mode, x0, y0, x1, y1, diameter) {
       this.#check();
       if (!['edit', 'protect', 'erase'].includes(mode)) throw new RangeError('画笔参数无效。');
-      this.#raster(x0, y0, x1, y1, diameter, (y, left, right) => {
+      this.raster(x0, y0, x1, y1, diameter, (y, left, right) => {
         if (mode !== 'protect') this.#span(0, y, left, right, mode === 'edit' ? 255 : 0);
         if (mode !== 'edit') this.#span(1, y, left, right, mode === 'protect' ? 255 : 0);
       });
@@ -116,12 +116,12 @@
 
     // A hover is a read-only, zero-length stroke on the same pixel grid.
     preview(x, y, diameter, span) {
-      this.#raster(x, y, x, y, diameter, span);
+      this.raster(x, y, x, y, diameter, span);
     }
 
     // Rasterize a swept disk as one interval per scanline. This stays
     // continuous for fast pointer movements without sampling intermediate dots.
-    #raster(x0, y0, x1, y1, diameter, span) {
+    raster(x0, y0, x1, y1, diameter, span) {
       if (![x0, y0, x1, y1, diameter].every(Number.isFinite) || diameter <= 0) {
         throw new RangeError('画笔参数无效。');
       }

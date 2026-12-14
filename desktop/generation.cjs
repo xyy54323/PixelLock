@@ -18,7 +18,7 @@ const continuity = [
 
 function referenceInstructions(sketch) {
   const role = sketch ?
-    'Image 2 is a rough sketch aligned pixel for pixel to image 1. Use its exact positions, proportions, outlines, pose and layout together with the requested edit to render the finished subject. Do not render the sketch strokes or construction lines.' :
+    'Image 2 is a rough sketch aligned pixel for pixel to image 1. Use its exact positions, proportions, outlines, pose and layout together with the requested edit to render the finished subject. Treat colored marks as color guidance for those parts unless the user specifies otherwise. Ignore the plain background. Do not render the sketch strokes or construction lines.' :
     'Follow the requested edit about how to use image 2 first. Otherwise judge whether image 2 is a rough sketch or a subject reference. ' +
     'For a sketch, render the finished subject in the selection following its composition, outlines, pose and proportions. Omit construction lines. ' +
     'For a subject reference, replace the selected subject in image 1 with the subject from image 2. Preserve its distinctive features, colors and material. Exclude the background of image 2.'

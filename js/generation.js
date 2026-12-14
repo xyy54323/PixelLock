@@ -21,7 +21,6 @@ class Generation {
     this.prompt.oninput = () => this.controls()
     this.originalHint = this.prompt.placeholder
     this.addReference.onclick = this.replaceReference.onclick = () => this.referenceFile.click()
-    this.drawSketch.onclick = () => this.loadReference(null,true)
     this.removeReference.onclick = () => {
       this.generationError.hidden = true
       this.setReference(null)
@@ -65,18 +64,16 @@ class Generation {
       if (this.running && !this.canceled) this.progress(step)
     })
   }
-  async loadReference(files,sketch = false) {
-    if (!this.dialog.open || this.running || this.reading || (!sketch && !files.length)) return
+  async loadReference(files) {
+    if (!this.dialog.open || this.running || this.reading || !files.length) return
     const task = this.reading = {}
     this.generationError.hidden = true
     this.controls()
     try {
-      if (!sketch && files.length !== 1) throw new Error('请一次选择一张参考图。')
-      const file = files?.[0]
-      const image = sketch
-        ? await Sketch.draw(this.input.image,this.input.mask,this.sketch ? this.reference : null)
-        : await Imaging.reference(file)
-      if (this.reading === task && this.dialog.open && image) this.setReference(image,sketch ? '手绘草稿' : file.name,sketch)
+      if (files.length !== 1) throw new Error('请一次选择一张参考图。')
+      const file = files[0]
+      const image = await Imaging.reference(file)
+      if (this.reading === task && this.dialog.open && image) this.setReference(image,file.name)
     } catch (error) {
       if (this.reading !== task || !this.dialog.open) return
       const message = this.reference ? '更换失败，已保留当前预览。' : '未添加参考图。'
@@ -102,7 +99,9 @@ class Generation {
     this.sendReference.title = image ? name + ' · ' + image.width + ' × ' + image.height : ''
     if (image) this.sendReference.getContext('2d').putImageData(image,0,0)
     this.referenceLabel.textContent = sketch ? '草稿' : image ? '参考图' : '参考图（可选）'
-    this.drawSketch.textContent = sketch ? '改草稿' : '画草稿'
+    this.removeReference.title = sketch ? '本次不发送草稿，保留画板上的笔迹' : '移除参考图'
+    this.removeReference.setAttribute('aria-label',this.removeReference.title)
+    this.removeReference.textContent = sketch ? '本次移除' : '移除'
     this.promptLabel.textContent = image ? '补充说明（可选）' : '想改什么？'
     this.prompt.placeholder = sketch ? '按草稿的轮廓和位置生成。可以补充主体、颜色和材质。' :
       image ? '可按参考图替换主体，也可按草稿生成。例如，按草稿画一艘帆船。' : this.originalHint
@@ -123,7 +122,7 @@ class Generation {
   }
   controls() {
     this.generate.disabled = this.running || this.checking || !this.ready || !!this.reading || (!this.reference && !this.prompt.value.trim())
-    this.drawSketch.disabled = this.addReference.disabled = this.replaceReference.disabled = this.removeReference.disabled = this.running || !!this.reading
+    this.addReference.disabled = this.replaceReference.disabled = this.removeReference.disabled = this.running || !!this.reading
     this.referenceAction.textContent = this.reading ? '正在读取…' : '添加参考图'
     this.generate.hidden = this.running
     this.cancelGeneration.hidden = !this.running
@@ -237,6 +236,9 @@ class Generation {
       throw new Error('选区缩小后没有可见的修改区域，请加粗笔画或缩小选区跨度。')
     }
     this.input = { image:visible, mask:guide }
+    // Resolve against the current mask and crop, even after changing the selection.
+    const sketch = doc.board?.reference(this.prepared.box,guide)
+    if (sketch) this.setReference(sketch,'画板草稿',true)
     for (const [canvas, raster] of [[this.sendPhoto,visible],[this.sendMask,guide]]) {
       canvas.width = w
       canvas.height = h

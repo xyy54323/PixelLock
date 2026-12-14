@@ -5,7 +5,7 @@
   const identity = () => ({ dx:0, dy:0, scale:1, angle:0 })
   const number = n => n.toLocaleString('zh-CN')
   const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))
-  const view = new Viewport({ changed: masksChanged })
+  const view = new Viewport({ changed: masksChanged, inkChanged })
   const generation = new Generation(installGenerated, notify)
   const ranges = all('input[type=range]')
   const buttons = all('[data-view]')
@@ -85,11 +85,54 @@
     caption.textContent = doc[key + 'Name'] || '点击选择或拖入图片'
     caption.title = caption.textContent
   }
+  function updateHistory() {
+    const board = view.tool === 'board'
+    const history = board ? doc.board : doc.history
+    $('undo').disabled = !history.canUndo
+    $('redo').disabled = !history.canRedo
+    $('boardClear').disabled = !doc.board?.hasInk
+    $('boardTool').classList.toggle('hasInk', !!doc.board?.hasInk)
+    $('boardTool').title = doc.board?.hasInk ? '继续绘制本轮草稿 (D)' : '在修改区内画彩色草稿 (D)'
+    for (const [id,label,keys] of [['undo','撤销','Ctrl+Z'],['redo','重做','Ctrl+Shift+Z']]) {
+      const text = label + (board ? '草稿' : '蒙版')
+      $(id).setAttribute('aria-label', text)
+      $(id).title = text + ' (' + keys + ')'
+    }
+  }
+  function inkChanged() {
+    modified()
+    updateHistory()
+  }
+  function boardPen(erase) {
+    if (view.drag) return
+    view.erasingInk = erase
+    $('boardPen').setAttribute('aria-pressed', !erase)
+    $('boardErase').setAttribute('aria-pressed', erase)
+    $('boardSizeLabel').textContent = erase ? '橡皮大小' : '画笔大小'
+    view.refreshCursor()
+  }
+  function pickColor(color) {
+    $('boardColor').value = color
+    $('boardHex').textContent = color.toUpperCase()
+    view.cursor.style.setProperty('--pen-color', color)
+    const rgb = parseInt(color.slice(1), 16)
+    view.penPreview = new Uint32Array(Uint8Array.of(rgb >> 16, rgb >> 8, rgb, 180).buffer)[0]
+    for (const chip of $('boardPalette').children) chip.setAttribute('aria-pressed', chip.dataset.color === color)
+    boardPen(false)
+  }
   function setTool(tool, show = true) {
     if (view.drag) return
+    const leavingBoard = view.tool === 'board' && tool !== 'board'
+    if (tool === 'board') {
+      if (show && !doc.stats.selected) return notify('请先用「修改」或「框选」选出要画的区域')
+      doc.board ??= new SketchBoard(doc)
+      boardPen(false)
+    }
     view.tool = tool
+    document.body.classList.toggle('drawingBoard', tool === 'board')
     all('button[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool))
-    if (show && tool !== 'hand') {
+    updateHistory()
+    if (show && (tool !== 'hand' || leavingBoard)) {
       view.overlay = true
       setMode('result')
     } else view.refreshCursor()
@@ -100,17 +143,19 @@
       b.setAttribute('aria-pressed', b.dataset.view === view.mode)
     })
     const hint = $('hint')
-    hint.textContent = $('ghost').checked ? '半透明对位预览 · 仅用于微调' :
+    hint.textContent = view.tool === 'board' ? '' :
+      $('ghost').checked ? '半透明对位预览 · 仅用于微调' :
       view.mode === 'diff' ? '亮绿色为合成图中发生变化的像素' :
       doc.round > 1 && !doc.candidate && !doc.stats.selected ? '已保留上轮效果，涂抹或框选下一处' :
       !doc.candidate && !doc.stats.selected ? '先涂抹或框选要修改的区域，也可导入已有 AI 图' :
-      !doc.candidate ? '点击「AI 生成」描述修改要求，或导入已有 AI 图' :
+      !doc.candidate ? (doc.board?.hasInk ? '画板已保留草稿，点「AI 生成」预览发送内容' : '可切换到「画板」画草稿，或直接点「AI 生成」') :
       view.mode === 'result' && !doc.stats.selected ? '用画笔涂抹或框选允许修改的区域' : ''
     hint.hidden = !hint.textContent
     view.paint()
   }
   function setMode(mode) {
     if (view.drag || (!doc.candidate && !['base','result'].includes(mode))) return
+    if (view.tool === 'board' && mode !== 'result') setTool('edit', false)
     view.mode = mode
     $('ghost').checked = false
     refreshView()
@@ -142,6 +187,7 @@
     $('continueEdit').title = canContinue(stats) ? '用合成图开始下一轮，清空选区和保护区 (Ctrl+Enter)' :
       outside ? '选区外出现变化，无法继续' : '请先选择修改区并生成或导入 AI 图'
     $('codex').disabled = !selected || !window.desktop
+    $('boardGenerate').disabled = $('codex').disabled
     $('codex').title = !selected ? '先画出修改区，再用 AI 生成' :
       window.desktop ? '用 Codex 或 API 局部重绘 (Ctrl+G)' : '请在叠像桌面版中使用 AI 生成'
   }
@@ -160,8 +206,7 @@
     doc.result = warp ? new ImageData(stats.data, base.width, base.height) : base
     doc.stats = stats
     grade(stats)
-    $('undo').disabled = !doc.history.canUndo
-    $('redo').disabled = !doc.history.canRedo
+    updateHistory()
     const percentage = n => n > 0 && n < edit.length * .0005 ? '<0.1%' : +(n / edit.length * 100).toFixed(1) + '%'
     $('area').textContent = percentage(stats.selected)
     $('protected').textContent = percentage(doc.protected)
@@ -180,6 +225,13 @@
   }
   function command(name) {
     if (busy || view.drag) return
+    if (view.tool === 'board') {
+      if (name !== 'all' && doc.board[name]()) {
+        inkChanged()
+        view.tint()
+      }
+      return
+    }
     const history = doc.history
     if (name === 'undo' || name === 'redo') {
       if (history[name]()) masksChanged()
@@ -253,6 +305,7 @@
     thumbnail('candidate')
   }
   function switchCandidate(next) {
+    if (view.tool === 'board') setTool('edit', false)
     const previous = snapshot()
     Object.assign(doc,next)
     doc.previous = previous
@@ -299,7 +352,10 @@
     roundBadge()
     $('name').textContent = doc.baseName.replace(/\.[^.]+$/, '')
     $('dimensions').textContent = width + ' × ' + height + ' px'
-    if (!keepPosition) $('size').value = Math.max(1, Math.min(500, Math.round(Math.min(width,height)/10)))
+    if (!keepPosition) {
+      $('size').value = Math.max(1, Math.min(500, Math.round(Math.min(width,height)/10)))
+      $('boardSize').value = Math.max(1, Math.min(48, Math.round(Math.min(width,height)/100)))
+    }
     $('dx').min = -width; $('dx').max = width
     $('dy').min = -height; $('dy').max = height
     if (restore) {
@@ -377,6 +433,7 @@
       if (target === 'base') {
         project({ base:original, candidate, baseName:files[0].name, candidateName:extra?.name })
       } else {
+        if (view.tool === 'board') setTool('edit', false)
         doc.candidate = candidate
         doc.candidateName = extra.name
         doc.generated = doc.previous = null
@@ -451,7 +508,7 @@
   ranges.forEach(input => {
     input.oninput = () => {
       slide(input)
-      if (input.id === 'size') return view.refreshCursor()
+      if (input.id === 'size' || input.id === 'boardSize') return view.refreshCursor()
       modified()
       clearTimeout(paintTimer)
       paintTimer = setTimeout(compose, doc.edit.length > 4000000 ? 110 : 35)
@@ -462,6 +519,23 @@
   $('guide').onclick = $('help').onclick = () => $('keys').showModal()
   document.querySelector('[data-close]').onclick = () => $('keys').close()
   all('[data-tool],[data-action]').forEach(b => b.onclick = () => setTool(b.dataset.tool || b.dataset.action))
+  for (const color of ['#18191c','#ffffff','#ff644f','#ff983d','#ffcf4a','#8fdf53','#35ccb3','#40b9ff',
+    '#776e67','#d4ab88','#af4434','#d75ba9','#a684ff','#435cea','#317c62','#245574']) {
+    const chip = document.createElement('button')
+    chip.dataset.color = color
+    chip.title = color.toUpperCase()
+    chip.setAttribute('aria-label', '画笔颜色 ' + chip.title)
+    chip.style.setProperty('--chip', color)
+    chip.onclick = () => pickColor(color)
+    $('boardPalette').append(chip)
+  }
+  $('boardColor').oninput = () => pickColor($('boardColor').value)
+  pickColor($('boardColor').value)
+  $('boardPen').onclick = () => boardPen(false)
+  $('boardErase').onclick = () => boardPen(true)
+  $('boardClear').onclick = () => command('clear')
+  $('boardDone').onclick = () => setTool('edit')
+  $('boardGenerate').onclick = () => $('codex').click()
   buttons.forEach(b => b.onclick = () => setMode(b.dataset.view))
   $('overlay').onclick = () => {
     view.overlay = $('overlay').getAttribute('aria-pressed') !== 'true'
@@ -504,7 +578,11 @@
   }
   window.addEventListener('keydown', e => {
     if (busy || document.querySelector('dialog[open]')) return
-    if (e.key === 'Escape') { view.cancel(); return }
+    if (e.key === 'Escape') {
+      if (view.drag) view.cancel()
+      else if (view.tool === 'board') setTool('edit')
+      return
+    }
     if (view.drag || e.target.type === 'number') return
     const key = e.key.toLowerCase()
     if (e.ctrlKey || e.metaKey) {
@@ -513,15 +591,20 @@
       if (actions[key]) { e.preventDefault(); $(actions[key]).click() }
       return
     }
-    const tool = { b:'edit', p:'protect', e:'erase', r:'rect', h:'hand' }[key]
+    if (view.tool === 'board') {
+      if (key === 'b' || key === 'e') return boardPen(key === 'e')
+      if (key === 'm') return
+    }
+    const tool = { b:'edit', p:'protect', e:'erase', r:'rect', d:'board', h:'hand' }[key]
     if (tool) setTool(tool)
     else if (/^[1-5]$/.test(key)) buttons[+key - 1].click()
     else if (key === ' ') { e.preventDefault(); view.space = true; view.refreshCursor() }
     else if (key === '\\' && !e.repeat) { view.peek = true; view.paint() }
     else if (key === '[' || key === ']') {
-      const diameter = +$('size').value
-      $('size').value = diameter + (key === '[' ? -1 : 1) * Math.max(1, Math.round(diameter * .1))
-      slide($('size'))
+      const range = view.tool === 'board' ? $('boardSize') : $('size')
+      const diameter = +range.value
+      range.value = diameter + (key === '[' ? -1 : 1) * Math.max(1, Math.round(diameter * .1))
+      slide(range)
       view.refreshCursor()
     } else {
       const action = { m:'overlay', '?':'help', '-':'minus', '+':'plus', '=':'plus' }[key]

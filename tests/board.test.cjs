@@ -1,0 +1,168 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const MaskHistory = require('../js/masks.js');
+const SketchBoard = require('../js/board.js');
+
+function fixture(width = 8, height = 5) {
+  const base = { width, height };
+  const edit = new Uint8Array(width * height).fill(255), protect = new Uint8Array(edit.length);
+  const history = new MaskHistory(width, height, edit, protect);
+  const board = new SketchBoard({ base, edit, protect, history });
+  const box = { x: 0, y: 0, width, height };
+  const guide = { width, height, data: new Uint8ClampedArray(edit.length * 4).fill(255) };
+  function stroke(...args) {
+    board.begin();
+    board.line(...args);
+    return board.commit();
+  }
+  return { board, edit, protect, history, box, guide, stroke };
+}
+
+const rgba = word => [...new Uint8Array(Uint32Array.of(word).buffer)];
+const colorAt = (image, p) => [...image.data.subarray(4 * p, 4 * p + 4)];
+
+test('colored strokes use the mask grid across tiles without changing the masks or their history', () => {
+  const { board, edit, protect, history, stroke } = fixture(129, 71);
+  edit[0] = 0;
+  protect[1] = 255;
+  const masks = [edit.slice(), protect.slice()];
+  assert.equal(stroke(-4, -2, 140, 76, 6, '#19A3f1'), true);
+  const expected = new Uint8Array(edit.length);
+  history.raster(-4, -2, 140, 76, 6, (y, start, end) => {
+    expected.fill(1, 129 * y + start, 129 * y + end);
+  });
+  for (let p = 0; p < edit.length; p++) {
+    const visible = expected[p] && edit[p] && !protect[p];
+    if (visible) assert.deepEqual(rgba(board.pixel(p)), [25, 163, 241, 255]);
+    else assert.equal(board.pixel(p), 0);
+  }
+  assert.deepEqual([edit, protect], masks);
+  assert.equal(history.canUndo, false);
+  edit[0] = 255;
+  protect[1] = 0;
+  assert.equal(board.pixel(0), 0);
+  assert.equal(board.pixel(1), 0);
+});
+
+test('a multisegment stroke is atomic, cancel keeps redo, and no-op painting creates no history', () => {
+  const { board, stroke } = fixture(70, 8);
+  assert.equal(board.hasInk, false);
+  assert.equal(stroke(0, 0, 69, 0, 1, null), false);
+  assert.equal(board.canUndo, false);
+  assert.equal(stroke(0, 0, 69, 0, 1, '#ff0000'), true);
+  board.begin();
+  board.line(1, 0, 40, 0, 1, '#0000ff');
+  board.line(30, 0, 69, 0, 1, null);
+  assert.equal(board.canUndo, false);
+  assert.equal(board.commit(), true);
+  assert.deepEqual(rgba(board.pixel(29)), [0, 0, 255, 255]);
+  assert.equal(board.pixel(30), 0);
+  assert.equal(board.undo(), true);
+  assert.deepEqual(rgba(board.pixel(29)), [255, 0, 0, 255]);
+  assert.deepEqual(rgba(board.pixel(69)), [255, 0, 0, 255]);
+  board.begin();
+  board.line(0, 0, 69, 0, 1, '#00ff00');
+  board.cancel();
+  assert.equal(stroke(0, 0, 69, 0, 1, '#ff0000'), false);
+  assert.equal(board.canRedo, true);
+  assert.equal(board.redo(), true);
+  assert.equal(board.pixel(69), 0);
+  assert.equal(board.undo(), true);
+  assert.equal(stroke(0, 0, 69, 0, 1, null), true);
+  assert.equal(board.hasInk, false);
+  assert.equal(board.canRedo, false);
+  board.undo();
+  assert.equal(board.hasInk, true);
+});
+
+test('selection changes hide ink both on screen and in requests; undo cannot reveal locked ink', () => {
+  const { board, history, stroke, box, guide } = fixture();
+  assert.equal(board.reference(box, guide), null);
+  stroke(1, 0, 3, 0, 1, '#ffffff');
+  stroke(4, 0, 5, 0, 1, '#000000');
+  history.begin();
+  history.line('protect', 1, 0, 2, 0, 1);
+  history.line('erase', 3, 0, 4, 0, 1);
+  history.commit();
+  for (let i = 1; i <= 4; i++) assert.equal(board.pixel(i), 0);
+  const ref = board.reference(box, guide);
+  assert.deepEqual(colorAt(ref, 5), [0, 0, 0, 255]);
+  for (let i = 1; i <= 4; i++) assert.deepEqual(colorAt(ref, i), colorAt(ref, 0));
+  board.undo();
+  assert.equal(board.reference(box, guide), null);
+  assert.equal(board.hasInk, true);
+  assert.equal(board.clear(), true);
+  assert.equal(board.clear(), false);
+  board.undo();
+  assert.equal(board.reference(box, guide), null);
+  history.undo();
+  const visible = board.reference(box, guide);
+  assert.deepEqual(colorAt(visible, 1), [255, 255, 255, 255]);
+  assert.notDeepEqual(colorAt(visible, 1), colorAt(visible, 0));
+  board.redo();
+  assert.equal(board.hasInk, false);
+  assert.equal(board.reference(box, guide), null);
+});
+
+test('crop coordinates and downscaling align with the outgoing guide and retain thin colored strokes', () => {
+  const { board, protect, stroke } = fixture(105, 71);
+  const box = { x: 28, y: 23, width: 48, height: 40 };
+  const guide = { width: 12, height: 10, data: new Uint8ClampedArray(12 * 10 * 4).fill(255) };
+  stroke(27, 25, 27, 25, 1, '#ff0000');
+  stroke(76, 43, 76, 43, 1, '#ff0000');
+  stroke(47, 63, 47, 63, 1, '#ff0000');
+  assert.equal(board.reference(box, guide), null);
+  stroke(32, 31, 32, 31, 1, '#ffaa00');
+  stroke(75, 62, 75, 62, 1, '#00aaff');
+  stroke(56, 40, 56, 40, 1, '#00ff00');
+  guide.data.fill(0, 4 * 25, 4 * 25 + 3);
+  protect[40 * 105 + 56] = 1;
+  const ref = board.reference(box, guide);
+  assert.deepEqual([ref.width, ref.height], [12, 10]);
+  assert.deepEqual(colorAt(ref, 119), [0, 170, 255, 255]);
+  for (let i = 0; i < 119; i++) assert.deepEqual(colorAt(ref, i), colorAt(ref, 0));
+  guide.data.fill(255);
+  assert.deepEqual(colorAt(board.reference(box, guide), 25), [255, 170, 0, 255]);
+});
+
+test('neutral paper distinguishes gray and white ink, and clearing can be undone across tiles', () => {
+  const { board, box, guide, stroke } = fixture(80, 8);
+  stroke(1, 0, 4, 0, 1, '#d8d8d8');
+  stroke(10, 0, 25, 0, 1, '#484848');
+  stroke(40, 0, 72, 0, 1, '#ffffff');
+  const original = board.reference(box, guide);
+  assert.deepEqual(colorAt(original, 1), [216, 216, 216, 255]);
+  assert.deepEqual(colorAt(original, 16), [72, 72, 72, 255]);
+  assert.deepEqual(colorAt(original, 64), [255, 255, 255, 255]);
+  assert.notDeepEqual(colorAt(original, 0), colorAt(original, 1));
+  assert.notDeepEqual(colorAt(original, 0), colorAt(original, 16));
+  assert.notDeepEqual(colorAt(original, 0), colorAt(original, 64));
+  board.clear();
+  board.undo();
+  assert.deepEqual(board.reference(box, guide), original);
+  assert.equal(stroke(0, 0, 79, 0, 1, null), true);
+  assert.equal(board.reference(box, guide), null);
+});
+
+test('undo restores identical downscaled color when neighboring tiles share an output pixel', () => {
+  const { board, box, stroke } = fixture(64, 4);
+  const guide = { width: 5, height: 1, data: new Uint8ClampedArray(20).fill(255) };
+  stroke(31, 1, 31, 1, 1, '#335599');
+  stroke(32, 1, 32, 1, 1, '#ffcc00');
+  const before = board.reference(box, guide);
+  assert.notDeepEqual(colorAt(before, 2), colorAt(before, 0));
+  stroke(31, 1, 31, 1, 1, null);
+  board.undo();
+  assert.deepEqual(board.reference(box, guide), before);
+});
+
+test('history remains bounded and does not retain empty commands', () => {
+  const { board, stroke } = fixture();
+  for (let i = 0; i < 140; i++) stroke(2, 2, 2, 2, 1, i % 2 ? '#121212' : '#333333');
+  let steps = 0;
+  while (board.undo()) steps++;
+  assert.equal(steps, 120);
+  assert.equal(board.hasInk, true);
+  assert.equal(stroke(2, 2, 2, 2, 1, '#121212'), false);
+  assert.equal(board.canRedo, true);
+});

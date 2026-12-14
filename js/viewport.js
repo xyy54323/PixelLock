@@ -12,6 +12,9 @@ class Viewport {
     this.rect = document.querySelector('#previewRect')
     this.cursor = document.querySelector('#cursor')
     this.brush = document.querySelector('#size')
+    this.boardSize = document.querySelector('#boardSize')
+    this.boardColor = document.querySelector('#boardColor')
+    this.erasingInk = false
     this.mode = 'result'
     this.tool = 'edit'
     this.space = false
@@ -95,6 +98,7 @@ class Viewport {
   // Repaint only the touched rectangle during a brush stroke.
   tint(x = 0, y = 0, right = this.w, bottom = this.h) {
     const { edit, protect } = this.doc
+    const board = this.tool === 'board' && this.doc.board
     x = Math.max(0, Math.floor(x))
     y = Math.max(0, Math.floor(y))
     const width = Math.min(this.w, Math.ceil(right)) - x
@@ -105,7 +109,11 @@ class Viewport {
     for (let j = 0; j < height; j++) {
       let src = (y + j) * this.w + x
       for (let i = j * width, end = i + width; i < end; i++, src++) {
-        pixels[i] = protect[src] ? 0xbafccb73 : edit[src] ? 0x8170f5c2 : 0
+        if (board) {
+          // Dim locked areas, including holes in the selection. Never mix these
+          // display colors into the sketch that will be sent to the model.
+          pixels[i] = protect[src] ? 0xc5453017 : !edit[src] ? 0xb8171411 : board.pixel(src) || 0x61ffffff
+        } else pixels[i] = protect[src] ? 0xbafccb73 : edit[src] ? 0x8170f5c2 : 0
       }
     }
     this.mask.putImageData(part, x, y)
@@ -146,7 +154,8 @@ class Viewport {
       this.screen.putImageData(d.base, 0, 0, 0, 0, Math.round(this.w * this.division), this.h)
       document.querySelector('#splitLine').style.left = this.division * 100 + '%'
     } else {
-      this.screen.putImageData(mode === 'diff' ? this.difference() : d[mode], 0, 0)
+      const source = this.tool === 'board' ? d.base : mode === 'diff' ? this.difference() : d[mode]
+      this.screen.putImageData(source, 0, 0)
     }
     if (!this.mask.canvas.hidden) this.tint()
     this.refreshCursor()
@@ -176,15 +185,17 @@ class Viewport {
       this.stampPixels = new Uint32Array(this.stamp.data.buffer)
     }
     const x = Math.floor(pt.x - size / 2), y = Math.floor(pt.y - size / 2)
-    const color = type === 'protect' ? 0x66fcc873 : type === 'erase' ? 0x50ffffff : 0x6070f5c2
+    const color = type === 'board' ? this.erasingInk ? 0x90ffffff : this.penPreview :
+      type === 'protect' ? 0x66fcc873 : type === 'erase' ? 0x50ffffff : 0x6070f5c2
     const pixels = this.stampPixels
     pixels.fill(0)
     this.doc.history.preview(pt.x, pt.y, size, (row, left, right) => {
       const offset = (row - y) * side - x
       pixels.fill(color, offset + left, offset + right)
-      if (type === 'edit' && this.doc.protected) {
+      if (type === 'board' || (type === 'edit' && this.doc.protected)) {
         for (let i = left; i < right; i++) {
-          if (this.doc.protect[row * this.w + i]) pixels[offset + i] = 0
+          const p = row * this.w + i
+          if (this.doc.protect[p] || (type === 'board' && !this.doc.edit[p])) pixels[offset + i] = 0
         }
       }
     })
@@ -204,15 +215,15 @@ class Viewport {
     const type = this.drag?.type || this.action(pt)
     this.stage.style.cursor = type === 'pan' ? (this.drag ? 'grabbing' : 'grab') :
       type === 'split' ? 'ew-resize' : type === 'rect' ? 'crosshair' : 'none'
-    const brush = ['edit','protect','erase'].includes(type) && this.hit(pt)
+    const brush = ['edit','protect','erase','board'].includes(type) && this.hit(pt)
     this.cursor.hidden = !brush
     this.footprint.canvas.hidden = !brush || !!this.drag
     if (!brush) return
-    const size = Number(this.brush.value)
+    const size = Number(type === 'board' ? this.boardSize.value : this.brush.value)
     const diameter = this.z * size
     // One-pixel tools snap to the containing pixel, even at high zoom.
     const center = n => size === 1 ? Math.floor(n) + .5 : n
-    this.cursor.dataset.tool = type
+    this.cursor.dataset.tool = type === 'board' && this.erasingInk ? 'erase' : type
     this.cursor.classList.toggle('single', size === 1)
     this.cursor.classList.toggle('tiny', diameter < 4)
     Object.assign(this.cursor.style, {
@@ -228,7 +239,11 @@ class Viewport {
     const drawing = !['split', 'pan'].includes(type)
     this.stage.setPointerCapture(e.pointerId)
     this.drag = { id:e.pointerId, type, pos, start:pt, last:pt, x:this.x, y:this.y, drawing }
-    if (drawing) {
+    if (type === 'board') {
+      this.doc.board.begin()
+      this.drag.ink = this.erasingInk ? null : this.boardColor.value
+      this.drag.size = Number(this.boardSize.value)
+    } else if (drawing) {
       this.doc.history.begin()
       if (this.mask.canvas.hidden) {
         this.tint()
@@ -262,8 +277,9 @@ class Viewport {
       })
     } else {
       const { x, y } = d.last
-      const size = Number(this.brush.value)
-      this.doc.history.line(type, x, y, pt.x, pt.y, size)
+      const size = type === 'board' ? d.size : Number(this.brush.value)
+      if (type === 'board') this.doc.board.line(x, y, pt.x, pt.y, size, d.ink)
+      else this.doc.history.line(type, x, y, pt.x, pt.y, size)
       const r = size / 2 + 2
       this.tint(Math.min(x, pt.x) - r, Math.min(y, pt.y) - r, Math.max(x, pt.x) + r, Math.max(y, pt.y) + r)
     }
@@ -276,7 +292,10 @@ class Viewport {
     this.drag = null
     this.rect.hidden = true
     if (d.type === 'rect') this.doc.history.rect(d.start.x, d.start.y, d.last.x, d.last.y)
-    if (d.drawing) {
+    if (d.type === 'board') {
+      if (this.doc.board.commit()) this.callbacks.inkChanged()
+      this.refreshCursor()
+    } else if (d.drawing) {
       this.overlay = true
       if (this.doc.history.commit()) this.callbacks.changed()
       else this.paint()
@@ -284,7 +303,8 @@ class Viewport {
   }
   cancel() {
     if (!this.drag) return
-    if (this.drag.drawing) this.doc.history.cancel()
+    if (this.drag.type === 'board') this.doc.board.cancel()
+    else if (this.drag.drawing) this.doc.history.cancel()
     this.drag = null
     this.rect.hidden = true
     this.paint()

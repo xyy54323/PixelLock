@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>叠像 · PixelLock</title>
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="sketch.css">
   <script defer src="js/icons.js"></script>
   <script defer src="js/masks.js"></script>
   <script defer src="js/composite.js"></script>
@@ -14,7 +13,7 @@
   <script defer src="js/imaging.js"></script>
   <script defer src="js/patch.js"></script>
   <script defer src="js/api-settings.js"></script>
-  <script defer src="js/sketch.js"></script>
+  <script defer src="js/board.js"></script>
   <script defer src="js/generation.js"></script>
   <script defer src="js/viewport.js"></script>
   <script defer src="js/editor.js"></script>
@@ -37,6 +36,7 @@
     <button data-tool="erase" data-icon="erase" title="擦除两种蒙版 (E)">擦除</button>
     <button data-tool="rect" data-icon="rect" title="矩形选区 (R)">框选</button>
     <i></i>
+    <button data-tool="board" id="boardTool" data-icon="pencil" title="在修改区内画彩色草稿 (D)">画板</button>
     <button data-tool="hand" data-icon="hand" title="平移 (H)，或按住空格拖动">抓手</button>
     <div class="grow"></div>
     <button id="apiSettings" data-icon="tune" title="配置 OpenAI 兼容接口" hidden>API</button>
@@ -56,6 +56,11 @@
         <button data-view="diff" title="高亮合成图中实际改变的像素 (5)">差异</button>
       </div>
       <button id="overlay" class="subtle" data-icon="eye" title="显示或隐藏蒙版 (M)" aria-pressed="false">蒙版<kbd aria-hidden="true">M</kbd></button>
+      <div class="switch" id="boardTools" role="group" aria-label="草稿工具">
+        <button id="boardPen" data-icon="pencil" aria-pressed="true" title="画笔 (B)">画笔</button>
+        <button id="boardErase" data-icon="erase" aria-pressed="false" title="擦除草稿 (E)">橡皮</button>
+      </div>
+      <button class="outline" id="boardDone" title="保留草稿并返回编辑区 (Esc)">完成绘画</button>
     </div>
     <div id="stage">
       <div id="art">
@@ -85,6 +90,26 @@
     </footer>
   </main>
   <aside>
+    <section id="boardPanel" aria-label="画板设置">
+      <div class="heading">
+        <h2>画板</h2>
+        <button id="boardClear" class="link" title="清空本轮所有草稿笔迹，可撤销" disabled>清空草稿</button>
+      </div>
+      <div class="between">
+        <label for="boardColor">画笔颜色</label>
+        <label class="colorPicker" title="自定义画笔颜色">
+          <input type="color" id="boardColor" aria-label="自定义画笔颜色" value="#ff644f">
+          <span id="boardHex">#FF644F</span>
+        </label>
+      </div>
+      <div id="boardPalette" role="group" aria-label="常用颜色"></div>
+      <label class="slider"><span id="boardSizeLabel">画笔大小</span><output for="boardSize"></output>
+        <input id="boardSize" type="range" min="1" max="240" value="10" aria-labelledby="boardSizeLabel">
+      </label>
+      <p>在亮区画出轮廓或色块，暗区和保护区不会落笔。按住空格可拖动画布。</p>
+      <button class="primary" id="boardGenerate" data-icon="spark">AI 生成</button>
+      <small>开始生成时发送草稿，导出的 PNG 不含笔迹。</small>
+    </section>
     <section>
       <div class="heading">
         <h2>图像素材</h2>
@@ -185,7 +210,6 @@
         <canvas id="sendReference" aria-label="将发送的参考图" hidden></canvas>
         <figcaption class="row">
           <span id="referenceLabel" class="grow" role="status">参考图（可选）</span>
-          <button id="drawSketch" class="link">画草稿</button>
           <button id="replaceReference" class="link" aria-label="更换参考图" hidden>更换</button>
           <button id="removeReference" class="link" aria-label="移除参考图" hidden>移除</button>
         </figcaption>
@@ -243,7 +267,7 @@
   <dialog id="keys">
     <div class="heading"><h2>操作指南</h2><button data-close class="icon" data-icon="close" aria-label="关闭"></button></div>
     <p>打开原图并涂抹修改区，点「AI 生成」确认发送范围、输入描述。Codex 使用本机 ChatGPT 登录和额度。API 使用你配置的服务和密钥，费用由服务商收取。同一轮重绘都从本轮原图开始。</p>
-    <p>点「添加参考图」或拖入、粘贴一张照片或草稿，也可点「画草稿」直接绘制。按需补充说明，模型会参考图片替换主体或按草稿生成。关闭生成窗口后会清除参考图和草稿。</p>
+      <p>选好区域后点左侧「画板」，选择颜色和粗细，在亮区画出轮廓或色块。「AI 生成」会带上本轮草稿。也可以更换为参考图，或只在本次移除草稿。关闭生成窗口会保留画板笔迹。</p>
     <p>点「继续编辑」将合成图用作下一轮原图，重新选区后可再次生成或导入 AI 图。「返回上一轮」可恢复上一轮的选区和候选图，仅保留一轮。</p>
     <p>也可直接导入已有的 AI 图，或一起拖入两张图片，第一张作为原图。自动对齐会跳过修改区，匹配不准时可用「微调」。导入、合成和导出均在本地完成。</p>
     <p>悬停预览落笔范围。绿色为修改区，蓝色为保护区，白色虚线圈用于擦除两种蒙版。松手后保留选区显示，按 M 隐藏或显示。也可用框选指定修改区。</p>
@@ -257,7 +281,9 @@
       <span>减小 / 增大画笔</span><kbd>[ / ]</kbd>
       <span>切换视图 / 显示蒙版</span><kbd>1 – 5 / M</kbd>
       <span>临时查看原图</span><kbd>按住 &#92;</kbd>
-      <span>撤销 / 重做蒙版</span><kbd>Ctrl + Z / Ctrl + Shift + Z</kbd>
+        <span>画板 / 完成绘画</span><kbd>D / Esc</kbd>
+        <span>画板内切换画笔 / 橡皮</span><kbd>B / E</kbd>
+        <span>撤销 / 重做当前工具的修改</span><kbd>Ctrl + Z / Ctrl + Shift + Z</kbd>
       <span>适应窗口 / 实际大小</span><kbd>Ctrl + 0 / Ctrl + 1</kbd>
       <span>导出 PNG</span><kbd>Ctrl + S</kbd>
     </div>

@@ -2,6 +2,13 @@
 
 公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
 
+## 2026-12-14 · Windows 主画布彩色画板
+
+- 选区就绪后，用左侧「画板」或 D 进入原图坐标系绘画。支持 16 个常用色、自定义颜色、粗细、橡皮、清空与独立撤销。画板复用视口平移与缩放。桌面生成窗口只负责预览、替换或本次移除草稿，退出弹窗保留画板。Android 继续在局部重绘中画草稿，发布的 APK 沿用原有已签名 1.1.2 构建。
+- `js/board.js` 以 32 × 32 像素分块存笔迹，使用 `MaskHistory.raster` 的画笔轨迹。草稿按本轮原图定位，保护区和选区外不能落笔。缩小选区会隐藏超出部分，恢复选区可以再次看见，清空草稿可移除全部笔迹。新轮次另起空画板，返回上一轮恢复旧画板。
+- 预览只取当前可修改区内的笔迹，按实际发送尺寸和选区图二次裁切，在中性底上保留笔迹原色。无可见笔迹不附加草稿。合成、校验和导出不读取草稿层。README 新增电脑画板截图，刷新桌面对比动图。
+- 91 项单元测试、三组桌面端到端测试及移动端触屏测试通过。用模拟 Codex 与本机 API 校验彩色笔迹、保护孔、草稿重开与发送。另检查 944 × 620 和 1220 × 760 布局、画板快捷键及取消笔画。未调用在线生图。
+
 ## 2026-12-14 · 双端版本号与去船预览
 
 - [首个公开版本](https://github.com/xyy54323/PixelLock/releases/tag/v1.1.2) 统一使用 `v1.1.2`，对应 `PixelLock-Setup-1.1.2.exe`、`PixelLock-Android-1.1.2.apk` 和 `PixelLock-1.1.2-SHA256SUMS.txt`。Windows x64 安装包未签名，Android 沿用已签名的 1.1.2 APK。Windows 安装程序、应用文件、内置 package.json 和 Codex 连接使用同一版本号。版本改动通过 84 项单元测试和三组桌面测试。
@@ -25,7 +32,7 @@
 | `index.html`、`style.css`、`js/editor.js`、`js/viewport.js` | 桌面编辑器、候选图、画布交互与轮次管理 |
 | `mobile/` | 触屏界面、手势、选区显示、局部重绘、原生通信与分块导出 |
 | `android/src/local/pixellock/mobile/` | Android WebView 本地资源、文件选择器、HTTPS 请求和 Android Keystore |
-| `js/generation.js`、`js/api-settings.js`、`js/sketch.js` | 桌面生成流程、共用 API 设置和对位草稿画布 |
+| `js/generation.js`、`js/api-settings.js`、`js/board.js`、`js/sketch.js` | 桌面生成流程、共用 API 设置、桌面彩色画板和手机草稿弹窗 |
 | `js/imaging.js`、`js/patch.js` | 图片解码、裁剪、蒙版转换、生成图回贴及局部校色 |
 | `js/align-worker.js`、`js/alignment.js` | 排除选区后估计位移、旋转及等比缩放 |
 | `js/masks.js`、`js/composite.js`、`js/png.js` | 双蒙版、撤销重做、向内羽化、像素校验和 RGBA 导出 |

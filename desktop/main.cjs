@@ -33,7 +33,7 @@ protocol.registerSchemesAsPrivileged([{
 // Local, read-only application resources. Never resolve arbitrary file URLs.
 async function serve(request) {
   const { hostname, pathname } = new URL(request.url)
-  const allowed = /^\/(index\.html|style\.css|sketch\.css|js\/[a-z-]+\.js|assets\/mark\.svg)$/
+  const allowed = /^\/(index\.html|style\.css|js\/[a-z-]+\.js|assets\/mark\.svg)$/
   if (hostname !== 'editor' || !allowed.test(pathname)) return new Response(null, { status: 404 })
   try {
     const resource = await readFile(path.join(root, pathname))

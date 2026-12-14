@@ -13,12 +13,16 @@ const model = 'local-image-edit'
 const prompt = '把灯塔条纹改成紫色'
 const referencePrompt = '将选中区域换成参考图中的主体'
 
-async function checkReference(app, base64) {
-  const received = await app.evaluate(({ nativeImage },data) => {
+async function checkReference(app, base64, sketch = false) {
+  const received = await app.evaluate(({ nativeImage },[data, sketch]) => {
     const image = nativeImage.createFromBuffer(Buffer.from(data,'base64'))
-    return {size:image.getSize(), pixel:[...image.toBitmap().subarray(0,4)]}
-  },base64)
-  assert.deepEqual(received,{size:{width:1536,height:768},pixel:[227,63,29,255]})
+    const size = image.getSize()
+    const offset = sketch ? (size.width * 320 + 275) * 4 : 0
+    return {size, pixel:[...image.toBitmap().subarray(offset,offset+4)]}
+  },[base64, sketch])
+  assert.deepEqual(received,sketch
+    ? {size:{width:500,height:1000},pixel:[103,53,239,255]}
+    : {size:{width:1536,height:768},pixel:[227,63,29,255]})
 }
 
 async function edit(app, image, mask, blackWhite = false) {
@@ -65,19 +69,21 @@ async function run() {
       calls++
       assert.equal(req.method, 'POST')
       if (req.url === '/v1/images/generations') {
-        assert.ok(calls === 5 || calls === 6)
-        const attached = calls === 6
+        assert.ok([5,6,7].includes(calls))
+        const attached = calls >= 6, sketch = calls === 7
         assert.match(req.headers['content-type'], /^application\/json/)
         const body = await new Response(req).json()
         assert.equal(body.model, 'studio-image-quick')
         assert.equal(body.response_format, 'b64_json')
-        assert.ok(body.prompt.includes('<bbox>') && body.prompt.includes(attached ? referencePrompt : prompt))
+        assert.ok(body.prompt.includes('<bbox>'))
+        if (sketch) assert.match(body.prompt,/图2.*草稿/)
+        else assert.ok(body.prompt.includes(attached ? referencePrompt : prompt))
         assert.ok(Array.isArray(body.image) && body.image.length === (attached ? 3 : 2))
         const images = body.image.map(value => {
           assert.ok(value.startsWith('data:image/png;base64,'))
           return value.split(',')[1]
         })
-        if (attached) await checkReference(app,images[1])
+        if (attached) await checkReference(app,images[1],sketch)
         const output = await edit(app, images[0], images.at(-1), true)
         return res.end(JSON.stringify({data:[{b64_json:output}]}))
       }
@@ -353,6 +359,34 @@ async function run() {
     assert.deepEqual(await sample(), [original[0],[14,32,228,255],original[2]])
     assert.equal(await page.innerText('#outside'), '0 像素')
 
+    // Replacing a sketch with a photo is local to this dialog. Reopening
+    // uses the colored stroke at the same pixel as the original crop.
+    await click('[data-tool=board]')
+    await page.evaluate(() => {
+      for (const [id,value] of [['boardSize','12'],['boardColor','#ef3567']]) {
+        const el = document.getElementById(id)
+        el.value = value
+        el.dispatchEvent(new Event('input', {bubbles:true}))
+        el.dispatchEvent(new Event('change', {bubbles:true}))
+      }
+    })
+    const canvas = await page.locator('#image').boundingBox()
+    await page.mouse.click(canvas.x + canvas.width * 852/1600, canvas.y + canvas.height * .32)
+    await click('#codex')
+    await page.locator('#apiStatus').filter({hasText:'studio-image-quick'}).waitFor()
+    assert.match(await page.innerText('#disclosure'),/手绘草稿/)
+    await page.fill('#prompt','')
+    await attach('#replaceReference',example,1536)
+    await click('#closeGeneration')
+    await click('#codex')
+    await page.locator('#apiStatus').filter({hasText:'studio-image-quick'}).waitFor()
+    assert.match(await page.innerText('#disclosure'),/手绘草稿/)
+    assert.equal(calls,6)
+    await click('#generate')
+    await page.locator('#generateDialog').waitFor({state:'hidden'})
+    assert.deepEqual(await sample(),[original[0],[14,32,228,255],original[2]])
+    assert.equal(await page.innerText('#outside'), '0 像素')
+
     await click('#codex')
     await click('#editApi')
     await click('#clearApi')
@@ -373,11 +407,11 @@ async function run() {
     await page.locator('#apiError').filter({hasText:'解密'}).waitFor()
     await expectBlankApi()
     await click('#cancelApi')
-    assert.equal(calls, 6)
+    assert.equal(calls, 7)
     assert.equal(lookups, 3)
     if (serverError) throw serverError
     assert.deepEqual(errors, [])
-    console.log('API desktop checks passed: model lookup, search, key visibility and isolation, encrypted restart, failure, cancel, reference lifecycle, edits and generations with and without a reference, composite and clear.')
+    console.log('API desktop checks passed: model lookup, search, key visibility and isolation, encrypted restart, failure, cancel, reference lifecycle, edits and generations with and without a reference, color sketch, composite and clear.')
   } catch (error) {
     throw serverError || error
   } finally {

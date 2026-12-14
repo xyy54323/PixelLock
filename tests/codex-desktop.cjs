@@ -39,12 +39,23 @@ async function installMock(app) {
       const call = { prompt, mode: test.mode, valid: png(image) && png(mask) }
       if (reference) {
         const ref = nativeImage.createFromBuffer(Buffer.from(reference))
+        const guide = nativeImage.createFromBuffer(Buffer.from(mask))
         call.sketch = sketch
         call.reference = ref.getSize()
-        call.referenceMaskSize = nativeImage.createFromBuffer(Buffer.from(mask)).getSize()
-        const data = ref.toBitmap()
-        call.ink = 0
-        for (let i=0; i<data.length; i+=4) if (!data[i]) call.ink++
+        call.referenceMaskSize = guide.getSize()
+        // Native bitmap order on Windows is BGRA. Every pixel must be either
+        // a user-selected pen color inside the mask or the uniform paper.
+        const data = ref.toBitmap(), labels = guide.toBitmap()
+        const paper = data.readUInt32LE(0)
+        call.red = call.blue = call.outside = call.unexpected = 0
+        for (let i = 0; i < data.length; i += 4) {
+          const color = data.readUInt32LE(i)
+          if (color === paper) continue
+          if (labels[i] !== 255) call.outside++
+          if (color === 0xffef3567) call.red++
+          else if (color === 0xff269fda) call.blue++
+          else call.unexpected++
+        }
       }
       test.calls.push(call)
       if (test.mode === 'cancel') return new Promise(resolve => { test.pending = resolve })
@@ -321,19 +332,84 @@ async function exercise(app, page) {
   await click('#adjust')
   await click('#reset')
   assert.deepEqual(await water(),reference)
-  await click('#codex')
+
+  // Draw on the current image, crossing both selection edges and a protected
+  // hole in the middle of the water. No generation window is required.
+  const input = (id, value) => page.locator(id).evaluate((el, value) => {
+    el.value = value
+    el.dispatchEvent(new Event('input', {bubbles:true}))
+    el.dispatchEvent(new Event('change', {bubbles:true}))
+  }, value)
+  const stroke = async (x1, x2, y) => {
+    const box = await page.locator('#image').boundingBox()
+    const move = x => page.mouse.move(box.x + x * box.width / 1600, box.y + y * box.height / 1000)
+    await move(x1)
+    await page.mouse.down()
+    await move(x2)
+    await page.mouse.up()
+  }
+  const ink = (x, y) => page.locator('#mask').evaluate((canvas, [x,y]) =>
+    [...canvas.getContext('2d').getImageData(x,y,1,1).data], [x,y])
+  const red = [239,53,103,255], blue = [38,159,218,255]
+  await click('[data-tool=protect]')
+  await input('#size',22)
+  await stroke(145,145,850)
+  const protectedArea = await text('#protected')
+  assert.notEqual(protectedArea,'0%')
+  await click('[data-tool=board]')
+  assert.ok(await dialog.isHidden())
+  assert.ok(await page.isVisible('#mask'))
+  const blank = await ink(118,850), hole = await ink(145,850), outside = await ink(65,850)
+  await click('#boardPen')
+  await input('#boardSize',12)
+  await input('#boardColor','#ef3567')
+  await stroke(55,230,850)
+  assert.deepEqual(await ink(118,850),red)
+  assert.deepEqual(await ink(145,850),hole)
+  assert.deepEqual(await ink(65,850),outside)
+  await input('#boardColor','#269fda')
+  await stroke(100,190,827)
+  assert.deepEqual(await ink(145,827),blue)
+  await click('#undo')
+  assert.deepEqual(await ink(118,850),red)
+  assert.notDeepEqual(await ink(145,827),blue)
+  await click('#redo')
+  assert.deepEqual(await ink(145,827),blue)
+  await click('#boardErase')
+  await stroke(115,121,850)
+  assert.deepEqual(await ink(118,850),blank)
+  await page.keyboard.press('Control+z')
+  assert.deepEqual(await ink(118,850),red)
+  await click('#boardClear')
+  assert.deepEqual(await ink(118,850),blank)
+  await click('#undo')
+  assert.deepEqual(await ink(145,827),blue)
+  await click('#boardDone')
+  assert.ok(await page.isHidden('#boardPanel'))
+  assert.equal(await text('#protected'),protectedArea)
+  await click('[data-tool=board]')
+  assert.deepEqual(await ink(118,850),red)
+  assert.deepEqual(await water(),reference)
+
+  // Removing the attachment applies to this submission only. Reopening from
+  // a different tool must restore the exact same drawing, without a photo.
+  await click('#boardGenerate')
   await dialog.waitFor()
   await page.locator('#codexStatus.ready').waitFor()
   await page.fill('#prompt','')
-  await click('#drawSketch')
-  const ink = page.locator('#sketchInk')
-  await ink.waitFor()
-  const paper = await ink.boundingBox()
-  await page.mouse.move(paper.x+paper.width*.25,paper.y+paper.height*.5)
-  await page.mouse.down()
-  await page.mouse.move(paper.x+paper.width*.75,paper.y+paper.height*.5,{steps:8})
-  await page.mouse.up()
-  await click('#sketchUse')
+  assert.equal(await page.locator('#drawSketch').count(),0)
+  assert.ok(await page.isVisible('#sendReference'))
+  const preview = () => page.locator('#sendReference').evaluate(canvas => canvas.toDataURL())
+  const drawing = await preview()
+  await click('#removeReference')
+  assert.ok(await page.isHidden('#sendReference'))
+  assert.ok(await page.isDisabled('#generate'))
+  await click('#closeGeneration')
+  await click('[data-tool=edit]')
+  await click('#codex')
+  await page.locator('#codexStatus.ready').waitFor()
+  assert.ok(await page.isVisible('#sendReference'))
+  assert.equal(await preview(),drawing)
   assert.match(await text('#disclosure'),/手绘草稿/)
   await app.evaluate(() => {globalThis.codexTest.mode='error'})
   await click('#generate')
@@ -342,8 +418,12 @@ async function exercise(app, page) {
   assert.equal(sketched.prompt,'')
   assert.equal(sketched.sketch,true)
   assert.deepEqual(sketched.reference,sketched.referenceMaskSize)
-  assert.ok(sketched.ink>0)
+  assert.ok(sketched.red > 0 && sketched.blue > 0)
+  assert.equal(sketched.outside,0)
+  assert.equal(sketched.unexpected,0)
   await click('#closeGeneration')
+  await click('[data-tool=board]')
+  assert.deepEqual(await ink(118,850),red)
   assert.deepEqual(await water(),reference)
   assert.deepEqual((await mock()).external,[])
 }
@@ -363,7 +443,7 @@ async function run() {
     await installMock(app)
     await exercise(app, page)
     assert.deepEqual(errors, [])
-    console.log('Codex desktop checks passed: submission, crop, mask, failure, cancel, compositing, restore, continued edits and sketch input.')
+    console.log('Codex desktop checks passed: submission, crop, mask, failure, cancel, compositing, restore, continued edits and color board input.')
   } finally {
     await app.close()
   }
