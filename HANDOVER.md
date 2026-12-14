@@ -2,6 +2,12 @@
 
 公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
 
+## 2026-12-14 · 首个 GitHub Release 与项目首页
+
+- [首个公开版本](https://github.com/xyy54323/PixelLock/releases/tag/release-1) 使用统一标签 `release-1`。两个客户端独立编号，发布文件为 `PixelLock-Setup-0.5.2.exe`、`PixelLock-Android-1.1.2.apk` 和 `SHA256SUMS.txt`。Windows x64 安装包未签名，Android APK 已签名。更新时按平台核对构建版本及签名，再对照 GitHub 附件的 SHA-256。
+- README 面向使用者，包含下载入口、Windows 对比视图录屏、去船前后同一区域的图片和 Android 触屏操作预览。素材位于 `docs/images/`，使用内置灯塔示例及此前的去船结果。桌面动图采用 APNG，首帧保留分屏对比。手机截图来自移动版界面的触屏模拟。
+- 后续换版需同步检查 README 下载链接、`windows.svg` 和 `android.svg` 上的版本号及安装要求。构建、签名、测试流程保留在本文。此次只更新文档和发布素材，客户端代码与 `107945c` 相同。
+
 ## 2026-12-14 · Windows 0.5.2 与 Android 1.1.2
 
 - 修复安卓框选后松手只剩底图的问题。拖动期间显示矩形预览，提交后立即按实际边界刷新蒙版。正向、反向及隐藏蒙版后框选均有回归测试。撤销、重做和选区合成沿用原逻辑。
