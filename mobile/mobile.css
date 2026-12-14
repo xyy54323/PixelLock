@@ -107,22 +107,70 @@ dialog small { margin-left:4px; font-weight:400 }
 dialog input:not([type=range]), textarea, select { width:100%; min-width:0; padding:11px 12px; background:#131519; border:1px solid #41454d; border-radius:10px; outline:none; font-size:15px; user-select:text }
 dialog input:focus, select:focus, textarea:focus { border-color:var(--accent) }
 textarea { display:block; resize:none; line-height:1.5 }
-.apiActions, .dialogActions { justify-content:space-between; margin-top:16px }
+.dialogActions { justify-content:space-between; margin-top:16px }
+#apiDialog[open] {
+  display:flex; flex-direction:column; max-height:calc(100% - 8px); padding:6px 15px 0;
+  overflow:hidden; animation:none; border-radius:17px 17px 0 0
+}
+#apiDialog .heading { flex:none; margin-bottom:3px; min-height:40px }
+#apiTitle { font-size:17px }
+#apiForm { display:flex; flex-direction:column; min-height:0; margin:0 }
+#apiFields {
+  min-height:0; padding:1px 0 10px; overflow:auto; overscroll-behavior:contain;
+  scrollbar-width:thin; scroll-padding-block:5px
+}
+#apiFields>div { min-width:0 }
+#apiFields label { margin:0 0 4px; font-size:13px }
+#apiFields label[for=apiKey], .modelFields { margin-top:10px }
+#apiFields input { height:40px; font-size:14px; padding:6px 10px; border-radius:8px }
+#apiFields .modelEntry { gap:6px }
+#apiFields #apiKey { padding-right:44px }
+#apiFields button { min-height:40px; font-size:13px }
+#apiFields #apiError { margin:6px 0 0 }
+#apiFields .apiNote { margin:5px 0; line-height:1.45 }
+#apiFields .apiNote:empty { display:none }
+.apiActions { flex:none; padding:8px 0 max(9px,env(safe-area-inset-bottom)); gap:6px; border-top:1px solid var(--line) }
+.apiActions button { min-height:41px }
 .apiActions button { padding:0 12px; font-size:14px }
 .keyField { position:relative }
-#apiDialog #apiKey { padding-right:46px }
 #toggleApiKey { position:absolute; right:2px; top:50%; transform:translateY(-50%) }
 #toggleApiKey[aria-pressed=true]::after { content:''; position:absolute; width:22px; height:1.6px; transform:rotate(45deg); background:currentColor; box-shadow:0 0 0 1px #262e20 }
 #fetchModels, .link { color:var(--accent) }
 #clearApi, #confirmClearApi { color:#ffbda9; padding:0 3px }
 #confirmClearApi:not([hidden]) ~ #saveApi { display:none }
 #modelPicker { margin-top:9px }
+#modelPicker:not([hidden]) ~ :is(.apiNote,.apiPrivacy) { display:none }
 #modelCount { font-size:12px; white-space:nowrap; color:var(--muted) }
-#modelList { padding:5px; margin-top:8px; max-height:172px }
+#modelList { display:block; padding:3px; margin-top:5px; max-height:clamp(94px,23vh,170px); font-size:14px }
 #modelList option { padding:8px 7px }
 #modelList option:checked { background:#c2f57025; color:var(--accent) }
-.apiPrivacy svg { width:15px; color:var(--accent) }
-.apiNote { margin-bottom:6px }
+.apiPrivacy { gap:5px; line-height:1.45; margin-top:8px }
+.apiPrivacy svg { width:15px; height:16px; flex:none; color:var(--accent) }
+@media(min-width:560px) {
+  #apiDialog[open] { width:min(96%,740px); margin:auto; border-radius:15px; padding-inline:16px }
+  #apiFields { display:grid; grid-template-columns:1fr 1fr; gap:0 16px; align-items:start }
+  .modelFields { margin-top:0 }
+  #apiError { grid-column:1/-1 }
+}
+@media(max-height:380px) {
+  #apiDialog[open] { padding-top:2px; max-height:100% }
+  #apiDialog .heading, #apiDialog #closeApi { min-height:36px; height:36px }
+  #apiTitle { font-size:15px }
+  #apiFields { padding-bottom:6px }
+  #apiFields label[for=apiKey] { margin-top:6px }
+  #apiFields input, #apiFields button { min-height:37px; height:37px }
+  #apiFields .apiNote, #apiFields .apiPrivacy { margin-top:5px }
+  #apiDialog .apiActions { padding:5px 0 }
+  #apiDialog .apiActions button { min-height:38px; font-size:13px }
+}
+@media(max-height:225px) {
+  #apiDialog .heading { display:none }
+  #apiDialog[open] { padding-top:6px }
+  #apiFields { padding-block:0 3px }
+  #apiFields .apiPrivacy { display:none }
+  #modelPicker { margin-top:4px }
+  #modelList { max-height:74px }
+}
 dialog [role=alert] { color:#ffbb95; margin-top:10px; overflow-wrap:anywhere; font-size:13px }
 .service { width:100%; text-align:left; justify-content:space-between; background:#ffffff06; padding:10px 12px; min-height:56px; gap:12px }
 .service span:first-child { min-width:0 }

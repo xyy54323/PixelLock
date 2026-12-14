@@ -463,6 +463,7 @@ async function run() {
     assert.equal(await page.inputValue('#apiBaseUrl'),endpoint)
     assert.equal(await page.inputValue('#apiModel'),'studio-image')
     assert.equal(await page.inputValue('#apiKey'),'')
+    await require('./mobile-api-layout.cjs')(page)
     await tap('#toggleApiKey')
     await page.waitForFunction(()=>document.querySelector('#apiKey').type==='text')
     await page.evaluate(()=>window.dispatchEvent(new Event('blur')))

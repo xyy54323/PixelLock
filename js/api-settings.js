@@ -13,7 +13,7 @@ class ApiSettings {
     window.addEventListener('blur', () => this.hideKey())
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.hideKey() })
     this.dialog.oncancel = e => {
-      if (!this.modelPicker.hidden) { e.preventDefault(); this.hideModels(); this.apiModel.focus() }
+      if (!this.modelPicker.hidden) { e.preventDefault(); this.hideModels(); this.showField(this.apiModel) }
       else if (this.saving) e.preventDefault()
     }
     this.dialog.onclose = () => {
@@ -22,7 +22,7 @@ class ApiSettings {
       this.hideModels()
     }
     this.fetchModels.onclick = () => this.listModels()
-    this.closeModels.onclick = () => { this.hideModels(); this.apiModel.focus() }
+    this.closeModels.onclick = () => { this.hideModels(); this.showField(this.apiModel) }
     this.modelList.onchange = () => this.selectModel(this.modelList.value)
     this.modelSearch.oninput = () => this.filterModels()
     this.modelSearch.onkeydown = e => {
@@ -49,6 +49,19 @@ class ApiSettings {
       this.cancelApi.focus()
     }
     this.confirmClearApi.onclick = () => this.save(true)
+    if (this.apiFields) {
+      // Android resizes the field area when the IME appears or the phone rotates.
+      new ResizeObserver(() => {
+        const field = document.activeElement
+        if (this.dialog.open && this.apiFields.contains(field)) field.scrollIntoView({block:'nearest'})
+      }).observe(this.apiFields)
+    }
+  }
+  showField(field) {
+    if (!this.apiFields) return field.focus()
+    // Wait for an explicit tap before opening the phone keyboard.
+    if (this.apiFields.contains(document.activeElement)) document.activeElement.blur()
+    field.scrollIntoView({block:'nearest'})
   }
   canReuse() {
     return this.previous?.hasKey && this.apiBaseUrl.value.trim().replace(/\/+$/,'') === this.previous.baseUrl
@@ -127,7 +140,7 @@ class ApiSettings {
     if (!model) return
     this.apiModel.value = model
     this.hideModels()
-    this.apiModel.focus()
+    this.showField(this.apiModel)
   }
   async listModels() {
     if (this.saving || this.fetchModels.disabled) return
@@ -152,11 +165,12 @@ class ApiSettings {
     this.modelPicker.hidden = false
     this.fetchModels.setAttribute('aria-expanded',true)
     this.filterModels()
-    this.modelSearch.focus()
+    this.showField(this.apiFields ? this.modelPicker : this.modelSearch)
   }
   error(message) {
     this.apiError.textContent = message
     this.apiError.hidden = false
+    if (this.apiFields) this.apiError.scrollIntoView({block:'nearest'})
   }
   async open(config) {
     if (this.dialog.open) return
@@ -172,8 +186,8 @@ class ApiSettings {
     this.apiKey.value = ''
     this.refresh()
     this.dialog.showModal()
-    if (saved) this.apiKey.focus()
-    else this.apiBaseUrl.focus()
+    if (this.apiFields) this.apiFields.scrollTop = 0
+    else this.showField(saved ? this.apiKey : this.apiBaseUrl)
     if (!config.ok) this.error(config.error)
   }
   async save(clear) {

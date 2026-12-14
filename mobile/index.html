@@ -160,34 +160,39 @@
   <div id="toast" role="status" hidden></div>
   <dialog id="apiDialog" aria-labelledby="apiTitle">
     <div class="heading">
-      <h2 id="apiTitle">OpenAI 兼容接口</h2>
+      <h2 id="apiTitle">API 设置</h2>
       <button id="closeApi" class="icon" data-icon="close" aria-label="关闭 API 设置"></button>
     </div>
     <form id="apiForm" autocomplete="off">
-      <label>接口地址 <small>Base URL 或完整图片接口</small>
-        <input id="apiBaseUrl" required maxlength="2048" spellcheck="false" autocapitalize="off" placeholder="填写服务地址或完整图片接口地址">
-      </label>
-      <label for="apiKey">API 密钥 <small>API Key</small></label>
-      <div class="keyField">
-        <input id="apiKey" type="password" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="粘贴密钥，无需填写 Bearer">
-        <button id="toggleApiKey" type="button" class="icon" data-icon="eye" title="显示密钥" aria-label="显示密钥" aria-pressed="false" aria-controls="apiKey" disabled></button>
-      </div>
-      <label for="apiModel">图像模型 <small>Model ID</small></label>
-      <div class="row modelEntry">
-        <input id="apiModel" required maxlength="128" spellcheck="false" autocapitalize="off" placeholder="选择或填写模型名">
-        <button id="fetchModels" type="button" class="outline" aria-controls="modelPicker" aria-expanded="false" title="查询当前接口的模型列表，不发送图片或提示词">获取模型</button>
-      </div>
-      <div id="modelPicker" hidden>
-        <div class="row">
-          <input id="modelSearch" type="search" aria-label="搜索模型" placeholder="搜索模型" spellcheck="false">
-          <span id="modelCount" role="status"></span>
-          <button id="closeModels" type="button" class="icon" data-icon="close" aria-label="收起模型列表"></button>
+      <div id="apiFields">
+        <div class="connectionFields">
+          <label for="apiBaseUrl">接口地址 <small>OpenAI 兼容</small></label>
+          <input id="apiBaseUrl" required maxlength="2048" spellcheck="false" autocapitalize="off" placeholder="Base URL 或完整图片接口">
+          <label for="apiKey">API 密钥</label>
+          <div class="keyField">
+            <input id="apiKey" type="password" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="粘贴密钥">
+            <button id="toggleApiKey" type="button" class="icon" data-icon="eye" title="显示密钥" aria-label="显示密钥" aria-pressed="false" aria-controls="apiKey" disabled></button>
+          </div>
         </div>
-        <select id="modelList" size="5" aria-label="可用模型"></select>
+        <div class="modelFields">
+          <label for="apiModel">图像模型</label>
+          <div class="row modelEntry">
+            <input id="apiModel" required maxlength="128" spellcheck="false" autocapitalize="off" placeholder="选择或输入模型名">
+            <button id="fetchModels" type="button" class="outline" aria-controls="modelPicker" aria-expanded="false" title="查询当前接口的模型列表，不发送图片或提示词">获取模型</button>
+          </div>
+          <div id="modelPicker" hidden>
+            <div class="row">
+              <input id="modelSearch" type="search" aria-label="搜索模型" placeholder="搜索模型" spellcheck="false">
+              <span id="modelCount" role="status"></span>
+              <button id="closeModels" type="button" class="icon" data-icon="close" aria-label="收起模型列表"></button>
+            </div>
+            <select id="modelList" size="5" aria-label="可用模型"></select>
+          </div>
+          <p class="apiNote" id="endpointNote"></p>
+          <div class="row apiPrivacy" data-icon="lock">密钥仅在本机加密保存，换地址需重填。</div>
+        </div>
+        <div id="apiError" role="alert" hidden></div>
       </div>
-      <p class="apiNote">列表显示可见的图像模型，不代表账号已开通。自定义名称可搜索或手填。<br><span id="endpointNote"></span></p>
-      <div class="row apiPrivacy" data-icon="lock">仅在本机加密保存，切换服务地址需重新填写密钥。</div>
-      <div id="apiError" role="alert" hidden></div>
       <div class="row apiActions">
         <button id="clearApi" class="link" type="button" hidden>清除配置</button>
         <button id="confirmClearApi" class="outline" type="button" hidden>确认清除密钥与配置</button>
