@@ -21,6 +21,10 @@
   <script defer src="js/board.js"></script>
   <script defer src="js/brush-picker.js"></script>
   <script defer src="js/generation.js"></script>
+  <script defer src="js/move-raster.js"></script>
+  <script defer src="js/layers.js"></script>
+  <script defer src="js/layer-panel.js"></script>
+  <script defer src="js/object-move.js"></script>
   <script defer src="js/viewport.js"></script>
   <script defer src="js/editor.js"></script>
 </head>
@@ -41,6 +45,7 @@
     <button data-tool="protect" data-icon="shield" title="保护画笔">保护</button>
     <button data-tool="erase" data-icon="erase" title="擦除两种蒙版">擦除</button>
     <button data-tool="rect" data-icon="rect" title="框选 · 矩形、线圈、线条" aria-controls="selectionModes">框选</button>
+    <button id="moveTool" data-tool="move" data-icon="move" title="智能移动选中物体">移动</button>
     <i></i>
     <button data-tool="board" id="boardTool" data-icon="pencil" title="在修改区内画彩色草稿">画板</button>
     <button data-tool="hand" data-icon="hand" title="平移">抓手</button>
@@ -68,6 +73,10 @@
         <button id="boardErase" data-icon="erase" aria-pressed="false" title="擦除草稿">橡皮</button>
       </div>
       <button class="outline" id="boardDone" title="保留草稿并返回编辑区 (Esc)">完成绘画</button>
+      <div id="moveToolbar" class="row">
+        <button class="subtle" id="moveCancel" title="取消移动 (Esc)">取消</button>
+        <button class="primary" id="moveApply" data-icon="check" title="确认位置并保留图层 (Enter)">应用</button>
+      </div>
     </div>
     <div id="stage">
       <div id="art">
@@ -76,6 +85,10 @@
         <svg id="smartPath" aria-hidden="true" hidden><polygon/><polygon/><polyline/><polyline/></svg>
         <canvas id="footprint" aria-hidden="true" hidden></canvas>
         <div id="previewRect" hidden></div>
+        <div id="moveBox" hidden aria-hidden="true">
+          <i data-handle="nw"></i><i data-handle="ne"></i><i data-handle="sw"></i><i data-handle="se"></i>
+          <i data-handle="turn" title="拖动旋转"></i>
+        </div>
         <div id="split" hidden>
           <span class="tag">原图</span><span class="tag">合成</span>
           <div id="splitLine"><span data-icon="arrows"></span></div>
@@ -98,6 +111,61 @@
     </footer>
   </main>
   <aside>
+    <div id="panelTabs" class="switch">
+      <button id="editToggle" data-icon="tune" aria-pressed="true">编辑</button>
+      <button id="layersToggle" data-icon="layers" aria-pressed="false" aria-controls="layerPanel">图层 <span id="layerCount"></span></button>
+    </div>
+    <section id="movePanel" aria-label="智能移动">
+      <div class="heading">
+        <h2 id="moveHeading">智能移动</h2>
+        <button id="moveReset" class="link" data-icon="reset">重置</button>
+      </div>
+      <div class="fields">
+        <label>水平 <input type="number" id="moveX" step="1"> px</label>
+        <label>垂直 <input type="number" id="moveY" step="1"> px</label>
+        <label>缩放 <input type="number" id="moveScale" step="1" min="1" max="800"> %</label>
+        <label>旋转 <input type="number" id="moveAngle" step="1" min="-180" max="180"> °</label>
+      </div>
+      <p>拖动物体调整位置，拖动四角等比缩放，拖动上方圆点旋转。</p>
+      <div id="moveFill">
+        <div class="heading"><h2>原位修补</h2><small id="moveSource"></small></div>
+        <div class="row" id="repairActions">
+          <button id="moveRepair" class="outline" data-icon="spark">AI 补原位</button>
+          <button id="moveLighting" class="outline" data-icon="spark">AI 融合光影</button>
+        </div>
+        <button id="moveLocal" class="link" hidden>切换到本地修补</button>
+        <button id="moveLightToggle" class="link" hidden>隐藏光影</button>
+        <p>本机自动修补原位置。移好物体后，可让 AI 清理原地的残影，在新位置补上阴影或倒影。</p>
+      </div>
+      <p id="moveWarning" role="status" hidden></p>
+    </section>
+    <section id="layerPanel" aria-label="图层">
+      <div class="heading">
+        <h2>图层</h2>
+        <button class="link" id="addLayer" data-icon="plus" title="添加本地图片为独立图层">添加图片</button>
+        <input type="file" id="layerFile" accept="image/png,image/jpeg,image/webp" hidden>
+      </div>
+      <label class="slider">图层不透明度<output for="layerOpacity">100%</output>
+        <input type="range" min="0" max="100" value="100" id="layerOpacity" aria-label="图层不透明度">
+      </label>
+      <div id="layerList"></div>
+      <div class="row layerActions">
+        <button class="icon" data-icon="up" id="layerUp" title="上移一层" aria-label="上移一层"></button>
+        <button class="icon" data-icon="down" id="layerDown" title="下移一层" aria-label="下移一层"></button>
+        <button class="icon" data-icon="copy" id="layerCopy" title="复制图层" aria-label="复制图层"></button>
+        <button class="icon" data-icon="pencil" id="layerRename" title="重命名图层" aria-label="重命名图层"></button>
+        <span class="grow"></span>
+        <button class="icon" data-icon="trash" id="layerDelete" title="删除图层" aria-label="删除图层"></button>
+      </div>
+      <button class="outline" id="layerMove" data-icon="move" hidden>调整位置</button>
+      <p id="layerNote"></p>
+      <template id="layerRow">
+        <div class="layerRow">
+          <button class="icon" data-layer-action="toggle" data-icon="eye"></button>
+          <button data-layer-action="select"><canvas width="92" height="72"></canvas><span></span><small></small></button>
+        </div>
+      </template>
+    </section>
     <section id="boardPanel" aria-label="画板设置">
       <div class="heading">
         <h2>画板</h2>
@@ -201,7 +269,7 @@
     <div class="grow"></div>
     <section class="verify">
       <div class="row"><i data-icon="verified"></i><h2>像素校验</h2><span class="grow"></span><span id="verifyStatus"></span></div>
-      <div class="between"><span>选区外及保护区变化</span><strong id="outside"></strong></div>
+      <div class="between"><span id="verifyScope">选区外及保护区变化</span><strong id="outside"></strong></div>
       <div class="between"><span>实际修改</span><span id="changed"></span></div>
     </section>
   </aside>
@@ -314,6 +382,8 @@
     <p>点「继续编辑」将合成图用作下一轮原图，重新选区后可再次生成或导入 AI 图。「返回上一轮」可恢复上一轮的选区和候选图，仅保留一轮。</p>
     <p>也可直接导入已有的 AI 图，或一起拖入两张图片，第一张作为原图。自动对齐会跳过修改区，匹配不准时可用「微调」。导入、合成和导出均在本地完成。</p>
     <p>绿色为修改区，蓝色为保护区。点击「蒙版」隐藏或显示。选「框选」后，在右侧切换矩形、线圈和线条。线圈沿物体外侧画，线条在物体上划。两者都可单击识别，右键排除误选。松开后选区自动保留，可切回「修改」补画。</p>
+    <p>选中物体后点「移动」。拖动物体或用方向键微调，拖动四角缩放、上方圆点旋转。Enter 应用，Esc 取消。原位先在本机修补，AI 补原位与融合光影分别在确认后发起生成。</p>
+    <p>右侧「图层」可添加图片、隐藏、排序、复制、重命名或删除图层。选中物体层可再次调整位置。编辑与图层面板分别撤销蒙版和图层操作。图层只在当前工作中保留，导出 PNG 会合并可见图层。</p>
     <p>「差异」用亮绿色标出变化像素。导出始终保存原图尺寸的合成 PNG，不包含蒙版或预览标记。</p>
     <p>滚轮缩放画布，按 Esc 取消当前操作或退出画板。可在左下角「设置」中修改快捷键。</p>
     <div class="keylist"></div>

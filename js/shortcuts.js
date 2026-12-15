@@ -5,13 +5,13 @@ class Shortcuts {
     ['工具', [
       ['edit','修改画笔 / 画板画笔','B'], ['protect','保护画笔','P'],
       ['erase','擦除 / 画板橡皮','E'], ['rect','矩形框选','R'],
-      ['smart','智能线圈','W'], ['board','画板','D'], ['hand','抓手','H'],
+      ['smart','智能线圈','W'], ['move','智能移动','T'], ['board','画板','D'], ['hand','抓手','H'],
       ['smaller','减小画笔','['], ['larger','增大画笔',']']
     ]],
     ['编辑', [
       ['undo','撤销','Ctrl+Z'], ['redo','重做','Ctrl+Shift+Z'],
       ['selectAll','全选','Ctrl+A'], ['overlay','显示 / 隐藏蒙版','M'],
-      ['codex','AI 生成','Ctrl+G'], ['continueEdit','继续编辑','Ctrl+Enter']
+      ['codex','AI 生成','Ctrl+G'], ['continueEdit','继续编辑','Ctrl+Enter'], ['layersToggle','图层面板','L']
     ]],
     ['画布与视图', [
       ['pan','临时抓手（按住）','Space'], ['peek','查看原图（按住）','\\'],
@@ -70,8 +70,10 @@ class Shortcuts {
         if (saved[id] !== '' && !Shortcuts.valid(saved[id])) return
         keys.set(id,saved[id])
       }
-      // Older profiles may already have assigned W to another command.
-      if (!Object.hasOwn(saved,'smart') && Object.values(saved).includes(keys.get('smart'))) keys.set('smart','')
+      // A new default must never take over a shortcut from an older profile.
+      for (const id of ['smart','move','layersToggle']) {
+        if (!Object.hasOwn(saved,id) && Object.values(saved).includes(keys.get(id))) keys.set(id,'')
+      }
       const used = [...keys.values()].filter(Boolean)
       if (new Set(used).size === used.length) this.keys = keys
     } catch { /* Inaccessible or malformed preferences leave the defaults intact. */ }

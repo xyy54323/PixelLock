@@ -1,0 +1,168 @@
+'use strict'
+
+// Layer rasters are immutable and cropped to their own bounds. A history entry
+// shares the pixel buffers; dragging the opacity slider never copies them.
+class LayerStack {
+  static next = 1
+
+  static make(kind,name,part,extra = {}) {
+    return {id:this.next++,kind,name,part,visible:true,opacity:100,...extra}
+  }
+
+  static except(part,protect,stride) {
+    if (!part || !protect) return part
+    const mask = part.mask.slice()
+    let kept = 0
+    for (let y=0, i=0; y<part.height; y++) {
+      let p = (part.y+y)*stride+part.x
+      for (let x=0; x<part.width; x++,i++,p++) {
+        if (protect[p]) mask[i] = 0
+        kept += mask[i]
+      }
+    }
+    return kept ? {...part,mask} : null
+  }
+
+  // Limit the lighting request to the contour and the ground beneath each
+  // position. Exclude both footprints last, including when they overlap.
+  static lighting(base,source,target,protect) {
+    const edit = new Uint8Array(base.width*base.height)
+    for (const piece of [source,target]) {
+      const {x,y,width:w,height:h} = piece
+      const radius = Math.max(4,Math.min(24,Math.round(Math.min(w,h)*.14)))
+      const {box,mask} = SmartMask.union([SmartMask.pack(piece.mask,piece)],base,radius)
+      for (let row=0,i=0; row<box.height; row++) {
+        let p=(row+box.y)*base.width+box.x
+        for (let col=0; col<box.width; col++,i++,p++) if (mask[i]) edit[p]=255
+      }
+      const depth = Math.max(radius,Math.round(h*.48))
+      for (let row=0; row<depth && y+h+row<base.height; row++) {
+        const span = .7*w*Math.sqrt(1-(row/depth)**2)
+        const offset = (y+h+row)*base.width
+        edit.fill(255,offset+Math.max(0,Math.floor(x+w/2-span)),offset+Math.min(base.width,Math.ceil(x+w/2+span)))
+      }
+    }
+    for (const piece of [source,target]) {
+      for (let row=0,i=0; row<piece.height; row++) {
+        let p = (piece.y+row)*base.width+piece.x
+        for (let col=0; col<piece.width; col++,p++,i++) if (piece.mask[i]) edit[p]=0
+      }
+    }
+    for (let i=0; i<edit.length; i++) if (protect[i]) edit[i]=0
+    return edit
+  }
+
+  // AI and repair layers replace a patch of the document, including alpha.
+  // Cutouts and imported pictures are independent foregrounds (source over).
+  static draw(target,layer) {
+    if (!layer.visible || !layer.opacity) return
+    const {x,y,width,height,data,mask} = layer.part
+    if (x<0 || y<0 || x+width>target.width || y+height>target.height ||
+        data.length !== width*height*4 || mask.length !== width*height) {
+      throw new RangeError('图层超出画布范围')
+    }
+    const dst = target.data, opacity = layer.opacity/100
+    const over = layer.kind === 'object'
+    for (let row=0,i=0; row<height; row++) {
+      let j = 4*((row+y)*target.width+x)
+      for (let col=0; col<width; col++, i++, j+=4) {
+        if (!mask[i]) continue
+        const k=i*4
+        const t = layer.strength ? layer.strength[i]*opacity : opacity
+        if (t===1 && (!over || data[k+3]===255)) {
+          dst[j]=data[k]; dst[j+1]=data[k+1]; dst[j+2]=data[k+2]; dst[j+3]=data[k+3]
+        } else {
+          const added = data[k+3]*t
+          if (over && !added) continue
+          const alpha = added + dst[j+3]*(1-(over ? added/255 : t))
+          if (!alpha) continue
+          const ratio = added/alpha
+          for (let c=0; c<3; c++) dst[j+c] = Math.round(dst[j+c]+(data[k+c]-dst[j+c])*ratio)
+          dst[j+3] = Math.round(alpha)
+        }
+      }
+    }
+  }
+
+  static render(base,items) {
+    if (!items.some(l => l.visible && l.opacity)) return base
+    const result = new ImageData(base.data.slice(),base.width,base.height)
+    for (const item of items) this.draw(result,item)
+    return result
+  }
+
+  // Verify the actual output against the union of allowed footprints, never
+  // against the bounding box or a mask inferred from the output differences.
+  static inspect(base,result,items,edit,protect) {
+    const size = base.width*base.height
+    const allowed = new Uint8Array(size)
+    for (const item of items) {
+      if (!item?.visible || !item.opacity) continue
+      const {mask,x,y,width,height} = item.part
+      for (let row=0,i=0; row<height; row++) {
+        let p = (row+y)*base.width+x
+        for (let col=0; col<width; col++,i++,p++) if (mask[i]) allowed[p]=255
+      }
+    }
+    if (edit) for (let p=0; p<size; p++) if (edit[p] && !protect[p]) allowed[p]=255
+    return ImageComposite.inspect(base,result,allowed,new Uint8Array(size))
+  }
+
+  constructor(original,items=[],name='局部重绘') {
+    this.original = original
+    this.items = items
+    this.live = LayerStack.make('ai',name,null)
+    this.selected = null
+    this.resetHistory()
+  }
+  resetHistory() {
+    this.past = []
+    this.future = []
+    this.sliding = false
+  }
+  get canUndo() { return !!this.past.length }
+  get canRedo() { return !!this.future.length }
+  state() {
+    return {items:this.items,live:this.live,selected:this.selected}
+  }
+  snapshot(slider=false) {
+    if (!slider || !this.sliding) {
+      this.past.push(this.state())
+      if (this.past.length>40) this.past.shift()
+    }
+    this.sliding = slider
+    this.future.length = 0
+  }
+  step(undo) {
+    const incoming = undo ? this.past : this.future
+    if (!incoming.length) return false
+    const outgoing = undo ? this.future : this.past
+    outgoing.push(this.state())
+    Object.assign(this,incoming.pop())
+    this.sliding = false
+    return true
+  }
+  change(layer,fields,slider=false) {
+    this.snapshot(slider)
+    if (layer.id===this.live.id) this.live = {...this.live,...fields}
+    else this.items = this.items.map(l => l.id===layer.id ? {...l,...fields} : l)
+  }
+  remove(layer) {
+    if (layer.id===this.live.id) this.change(layer,{removed:true,visible:false})
+    else {
+      this.snapshot()
+      this.items = this.items.filter(l => l.id!==layer.id)
+    }
+    this.selected = null
+  }
+  reorder(layer,direction) {
+    const i = this.items.findIndex(l => l.id===layer.id)
+    if (i<0 || !this.items[i+direction]) return
+    this.snapshot()
+    const next = this.items.slice()
+    next.splice(i,1)
+    next.splice(i+direction,0,layer)
+    this.items = next
+  }
+}
+if (typeof module !== 'undefined') module.exports = LayerStack

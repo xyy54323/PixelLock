@@ -12,11 +12,17 @@
   })
   const brushes = new BrushPicker(() => boardPen(false))
   const generation = new Generation(installGenerated, notify)
+  const panel = new LayerPanel({toggle:toggleLayers,changed:layersChanged,move:startMove,add:addPicture})
+  const move = new ObjectMove(view,generation,{
+    finish:finishMove, error:text => notify(text,true),
+    blend:base => doc.warp ? new ImageData(blend(base).data,base.width,base.height) : base,
+    stats:stats => showStats(stats,true)
+  })
   const shortcuts = generation.settings.shortcuts
-  const ranges = all('input[type=range]')
+  const ranges = all('input[type=range]:not(#layerOpacity)')
   const buttons = all('[data-view]')
   const transformFields = ['dx','dy','scale','angle']
-  let doc, previousRound, timer, paintTimer, dirty = false, busy = false, fileTarget = 'base'
+  let doc, previousRound, redoMove, moveState, timer, paintTimer, dirty = false, busy = false, fileTarget = 'base'
   document.body.classList.toggle('desktop', !!window.desktop)
 
   function setDirty(value) {
@@ -25,6 +31,8 @@
     window.desktop?.modified(value)
   }
   function modified(value = true) {
+    if (value) redoMove = null
+    if (value && !panel.open) doc.moveStart = false
     doc.touched = value
     setDirty(value)
   }
@@ -93,14 +101,14 @@
   }
   function updateHistory() {
     const board = view.tool === 'board'
-    const history = board ? doc.board : doc.history
-    $('undo').disabled = !history.canUndo && (board || !smart.pending)
-    $('redo').disabled = !history.canRedo || (!board && smart.pending)
+    const history = panel.open ? doc.layers : board ? doc.board : doc.history
+    $('undo').disabled = panel.open ? !history.canUndo && !(doc.moveStart && previousRound) : !history.canUndo && (board || !smart.pending)
+    $('redo').disabled = panel.open ? !history.canRedo && !redoMove : !history.canRedo || (!board && smart.pending)
     $('boardClear').disabled = !doc.board?.hasInk
     $('boardTool').classList.toggle('hasInk', !!doc.board?.hasInk)
     $('boardTool').title = shortcuts.title('board',doc.board?.hasInk ? '继续绘制本轮草稿' : '在修改区内画彩色草稿')
     for (const [id,label] of [['undo','撤销'],['redo','重做']]) {
-      const text = label + (board ? '草稿' : '蒙版')
+      const text = label + (panel.open ? '图层操作' : board ? '草稿' : '蒙版')
       $(id).setAttribute('aria-label', text)
       $(id).title = shortcuts.title(id,text)
     }
@@ -129,7 +137,9 @@
     boardPen(false)
   }
   function setTool(tool, show = true) {
-    if (view.drag) return
+    if (view.drag || view.moving) return
+    if (tool === 'move') return startMove()
+    if (panel.open) toggleLayers(false)
     const leavingBoard = view.tool === 'board' && tool !== 'board'
     if (tool === 'board') {
       if (show && smart.pending) return notify('正在识别物体，请稍候')
@@ -158,11 +168,11 @@
   }
   function refreshView() {
     buttons.forEach(b => {
-      b.disabled = !doc.candidate && !['base','result'].includes(b.dataset.view)
+      b.disabled = !available(b.dataset.view)
       b.setAttribute('aria-pressed', b.dataset.view === view.mode)
     })
     const hint = $('hint')
-    hint.textContent = view.tool === 'board' || view.tool === 'rect' ? '' :
+    hint.textContent = panel.open || view.tool === 'board' || view.tool === 'rect' ? '' :
       $('ghost').checked ? '半透明对位预览 · 仅用于微调' :
       view.mode === 'diff' ? '亮绿色为合成图中发生变化的像素' :
       doc.round > 1 && !doc.candidate && !doc.stats.selected ? '已保留上轮效果，涂抹或框选下一处' :
@@ -172,8 +182,11 @@
     hint.hidden = !hint.textContent
     view.paint()
   }
+  function available(mode) {
+    return ['base','result'].includes(mode) || !!doc.candidate || (panel.open && mode!=='candidate' && !!doc.layers.items.length)
+  }
   function setMode(mode) {
-    if (view.drag || (!doc.candidate && !['base','result'].includes(mode))) return
+    if (view.drag || view.moving || !available(mode)) return
     if (view.tool === 'board' && mode !== 'result') setTool('edit', false)
     view.mode = mode
     $('ghost').checked = false
@@ -190,19 +203,31 @@
     ranges.forEach(slide)
   }
   function canContinue(stats) {
-    return !!doc.candidate && !!stats.selected && !stats.outside
+    return !!doc.candidate && !doc.layers.live.removed && !!stats.selected && !stats.outside
   }
   function canExport(stats) {
-    return canContinue(stats) || (doc.round > 1 && !stats.outside)
+    return canContinue(stats) || ((doc.round > 1 || doc.layers.items.length) && !stats.outside)
   }
-  function grade(stats) {
+  function showStats(stats,combined) {
     const { changed, outside, selected } = stats
+    $('verifyScope').textContent = view.moving ? '移动范围外变化' : combined ? '图层范围外变化' : '选区外及保护区变化'
     $('outside').textContent = number(outside) + ' 像素'
     $('changed').textContent = number(changed) + ' 像素'
-    $('verifyStatus').textContent = outside ? '异常' : !doc.candidate ? '待生成' : selected ? '通过' : '待选择'
+    $('verifyStatus').textContent = outside ? '异常' : combined ? '通过' : !doc.candidate ? '待生成' : selected ? '通过' : '待选择'
     document.querySelector('.verify').classList.toggle('failed', !!outside)
-    $('export').disabled = smart.pending || !canExport(stats)
-    $('continueEdit').disabled = smart.pending || !canContinue(stats)
+  }
+  function stackStats() {
+    return LayerStack.inspect(doc.layers.original,doc.result,doc.layers.items,
+      doc.candidate && doc.layers.live.visible ? doc.edit : null,doc.protect)
+  }
+  function grade(stats) {
+    const {outside,selected} = stats
+    const combined = panel.open && !!doc.layers.items.length
+    const report = combined ? stackStats() : stats
+    showStats(report,combined)
+    $('moveTool').disabled = $('layersToggle').disabled = smart.pending
+    $('export').disabled = smart.pending || !!report.outside || !canExport(stats)
+    $('continueEdit').disabled = smart.pending || !!report.outside || !canContinue(stats)
     $('continueEdit').title = canContinue(stats) ? shortcuts.title('continueEdit','用合成图开始下一轮，清空选区和保护区') :
       outside ? '选区外出现变化，无法继续' : '请先选择修改区并生成或导入 AI 图'
     $('codex').disabled = smart.pending || !selected || !window.desktop
@@ -212,6 +237,12 @@
       window.desktop ? shortcuts.title('codex','用 Codex 或 API 局部重绘') : '请在叠像桌面版中使用 AI 生成'
     $('boardGenerate').title = $('codex').title
   }
+  function blend(base,amount=doc.layers.live.visible ? doc.layers.live.opacity : 0,capture) {
+    return ImageComposite.compose(base,doc.warp.image,doc.edit,doc.protect,{
+      feather:+$('feather').value,opacity:+$('opacity').value/100,layerOpacity:amount/100,capture,
+      coverage:doc.warp.coverage,changeWeights:doc.weights
+    })
+  }
   function compose() {
     clearTimeout(paintTimer)
     paintTimer = null
@@ -220,12 +251,10 @@
     if (doc.generated && $('preserveTone').checked) {
       doc.weights ??= EditPatch.changeWeights(base,warp.image,doc.generated.box)
     } else doc.weights = null
-    const stats = warp ? ImageComposite.compose(base, warp.image, edit, protect, {
-      feather: +$('feather').value, opacity: +$('opacity').value / 100, coverage: warp.coverage,
-      changeWeights:doc.weights
-    }) : ImageComposite.inspect(base, base, edit, protect)
+    const stats = warp ? blend(base) : ImageComposite.inspect(base, base, edit, protect)
     doc.result = warp ? new ImageData(stats.data, base.width, base.height) : base
     doc.stats = stats
+    panel.render(doc)
     grade(stats)
     updateHistory()
     const percentage = n => n > 0 && n < edit.length * .0005 ? '<0.1%' : +(n / edit.length * 100).toFixed(1) + '%'
@@ -246,7 +275,11 @@
     compose()
   }
   function command(name) {
-    if (busy || view.drag) return
+    if (busy || view.drag || view.moving) return
+    if (panel.open) {
+      if (name==='undo' || name==='redo') return layerHistory(name==='undo')
+      toggleLayers(false)
+    }
     if (view.tool === 'board') {
       if (name !== 'all' && doc.board[name]()) {
         inkChanged()
@@ -328,7 +361,7 @@
   function snapshot() {
     const {candidate,candidateName,generated,alignment,alignmentLabel,warning} = doc
     return {candidate,candidateName,generated,alignment,alignmentLabel,warning,overlay:view.overlay,
-      preserveTone:$('preserveTone').checked}
+      live:doc.layers.live,preserveTone:$('preserveTone').checked}
   }
   function candidateControls() {
     $('previousCandidate').hidden = !doc.previous
@@ -337,9 +370,14 @@
     thumbnail('candidate')
   }
   function switchCandidate(next) {
+    if (paintTimer) compose()
     if (view.tool === 'board') setTool('edit', false)
     const previous = snapshot()
-    Object.assign(doc,next)
+    archiveLive(next.live)
+    const {live,...candidate} = next
+    doc.layers.live = live || LayerStack.make('ai','局部重绘 '+((doc.generationCount || 0)+1),null)
+    doc.layers.selected = doc.layers.live.id
+    Object.assign(doc,candidate)
     doc.previous = previous
     candidateControls()
     view.mode = 'result'
@@ -363,9 +401,10 @@
     notify('已合成。点「继续编辑」可保留效果，再改下一处')
   }
   function makeDocument({ base, candidate = null, baseName, candidateName = '', sample = false, round = 1,
-    edit = new Uint8Array(base.width*base.height), protect = new Uint8Array(edit.length), alignment = identity() }) {
+    edit = new Uint8Array(base.width*base.height), protect = new Uint8Array(edit.length), alignment = identity(),
+    layers = new LayerStack(base,[],sample ? '灯塔改色' : '局部重绘') }) {
     const { width, height } = base
-    return { base, candidate, edit, protect, baseName, candidateName, sample, round, protected:0, alignment,
+    return { base, candidate, edit, protect, baseName, candidateName, sample, round, protected:0, alignment,layers,
       alignmentLabel:sample ? '已对齐' : '', touched:false,
       history: new MaskHistory(width, height, edit, protect) }
   }
@@ -375,6 +414,9 @@
     $('backRound').hidden = !previousRound
   }
   function activate(next, restore = null) {
+    panel.show(false)
+    view.layersOpen = false
+    redoMove = null
     smart.reset()
     doc = next
     const { width, height } = doc.base
@@ -427,6 +469,7 @@
     if (paintTimer) compose()
     const { base, result, edit, protect } = doc
     const check = ImageComposite.inspect(base, result, edit, protect)
+    if (doc.layers.items.length && stackStats().outside) throw new Error('图层范围外出现变化，已阻止使用此结果')
     grade(check)
     if (check.outside) throw new Error('选区外或保护区出现变化，已阻止使用此结果')
     return check
@@ -435,7 +478,8 @@
     if (!canContinue(checkedResult())) throw new Error('请先选择修改区并生成或导入 AI 图')
     // Compositing allocates new RGBA bytes. Keep them directly, including
     // transparent colors that a canvas readback would lose.
-    const next = makeDocument({base:doc.result, baseName:doc.baseName, round:doc.round + 1})
+    const next = makeDocument({base:doc.result, baseName:doc.baseName, round:doc.round + 1,
+      layers:new LayerStack(doc.layers.original,commitLayers())})
     previousRound = rememberRound()
     activate(next)
     return '第 ' + doc.round + ' 轮 · 已用合成图作为原图，请重新选区'
@@ -446,6 +490,181 @@
     activate(restore.data, restore)
     return '已返回第 ' + doc.round + ' 轮'
   }
+  // Freeze only the affected pixels. Future rounds can still change the
+  // position, visibility and opacity of every earlier layer independently.
+  function frozenLive() {
+    const {base,layers,warp,stats,edit,protect} = doc
+    if (!warp || !stats.selected || layers.live.removed) return null
+    const live = layers.live
+    const part = MoveRaster.cut(warp.image,edit,protect)
+    if (!part) return null
+    // Preserve the actual foreground and feather weights rather than baking
+    // the layers underneath it into translucent pixels.
+    part.mask.fill(0)
+    let strength
+    const composed = blend(base,100,(x,y,t) => {
+      const i = (y-part.y)*part.width+x-part.x
+      part.mask[i] = 1
+      if (t===1) return
+      strength ??= new Float64Array(part.mask.length).fill(1)
+      strength[i] = t
+    })
+    const raw = new Uint32Array(base.data.buffer), pixels = new Uint32Array(composed.data.buffer)
+    for (let y=0,i=0; y<part.height; y++) {
+      let p = (y+part.y)*base.width+part.x
+      for (let x=0; x<part.width; x++,p++,i++) if (raw[p]===pixels[p]) part.mask[i]=0
+    }
+    return composed.changed ? {...live,part,strength} : null
+  }
+  function commitLayers() {
+    const layer = frozenLive()
+    return layer ? [...doc.layers.items,layer] : doc.layers.items
+  }
+  function archiveLive(next) {
+    const stack = doc.layers
+    doc.removedCandidate = null
+    const old = doc.generated && frozenLive()
+    if (old) stack.items = [...stack.items,{...old,visible:false}]
+    if (next && stack.items.some(l => l.id===next.id)) {
+      stack.items = stack.items.filter(l => l.id!==next.id)
+      doc.base = LayerStack.render(stack.original,stack.items)
+      thumbnail('base')
+    }
+    stack.resetHistory()
+  }
+  function toggleLayers(open) {
+    if (view.moving || view.drag || smart.pending || open===panel.open) return
+    if (paintTimer) compose()
+    if (view.tool==='board') setTool('edit',false)
+    panel.show(open)
+    view.layersOpen = open
+    view.overlay = !open && !!(doc.stats.selected || doc.protected)
+    $('ghost').checked = false
+    view.mode = 'result'
+    panel.render(doc)
+    grade(doc.stats)
+    updateHistory()
+    refreshView()
+  }
+  function layersChanged() {
+    const stack = doc.layers
+    doc.base = LayerStack.render(stack.original,stack.items)
+    // Detach a deleted live candidate from alignment, thumbnails and the
+    // generation dialog too. Restore it if this deletion is undone.
+    if (stack.live.removed && doc.candidate) {
+      doc.removedCandidate = {...snapshot(),warp:doc.warp,previous:doc.previous}
+      Object.assign(doc,{candidate:null,candidateName:'',warp:null,generated:null,previous:null})
+      candidateControls()
+      adjust(false)
+      $('alignInfo').textContent = '支持 PNG、JPEG 和 WebP'
+    } else if (!stack.live.removed && doc.removedCandidate) {
+      const {candidate,candidateName,warp,generated,previous} = doc.removedCandidate
+      Object.assign(doc,{candidate,candidateName,warp,generated,previous,removedCandidate:null})
+      candidateControls()
+      $('alignInfo').textContent = doc.warning || doc.alignmentLabel || '已恢复重绘图层'
+    }
+    view.mode = 'result'
+    view.overlay = false
+    doc.weights = null
+    thumbnail('base')
+    modified()
+    compose()
+  }
+  function layerHistory(undo) {
+    if (!undo && redoMove) {
+      const next = redoMove
+      previousRound = rememberRound()
+      activate(next.data,next)
+      toggleLayers(true)
+    } else if (doc.layers.step(undo)) layersChanged()
+    else if (undo && doc.moveStart && previousRound) {
+      const next = rememberRound()
+      backRound()
+      redoMove = next
+      toggleLayers(true)
+    }
+  }
+  function addPicture(file) {
+    run('正在读取图层…',async () => {
+      const picture = await Imaging.decode(file)
+      if (!picture) return
+      const {width,height,data} = picture
+      const mask = new Uint8Array(width*height)
+      for (let i=0; i<mask.length; i++) mask[i] = data[i*4+3] ? 1 : 0
+      if (!mask.includes(1)) throw new Error('图片完全透明，请换一张图片。')
+      const source = {width,height,data,mask,x:Math.round((view.w-width)/2),y:Math.round((view.h-height)/2)}
+      const transform = {...identity(),scale:Math.min(1,view.w/width,view.h/height)}
+      startMove(LayerStack.make('object',file.name.replace(/\.[^.]+$/,''),null,{source,transform}),true)
+    })
+  }
+  function moveMode(on) {
+    document.body.classList.toggle('moving',on)
+    for (const node of all('header button,nav button')) node.inert = on
+    for (const button of all('[data-tool]')) button.setAttribute('aria-pressed',button.dataset.tool===(on?'move':view.tool))
+    document.querySelector('aside').scrollTop = 0
+  }
+  function startMove(item=null,adding=false) {
+    if (smart.pending || view.drag || view.moving) return
+    if (paintTimer) compose()
+    if (!item && !doc.stats.selected) {
+      if (panel.open && panel.current?.kind==='object' && !$('layerMove').disabled) return startMove(panel.current)
+      return notify('请先用框选或修改画笔选中要移动的物体')
+    }
+    try {
+      checkedResult()
+      moveState = {panel:panel.open,dirty}
+      panel.show(false)
+      moveMode(true)
+      move.start(doc,item,adding)
+      setDirty(true)
+    } catch (err) {
+      if (moveState) finishMove(false)
+      notify(err.message,true)
+    }
+  }
+  function finishMove(apply) {
+    if (!moveState || view.drag || (apply && move.moveApply.disabled)) return
+    const {item,adding,object,image} = move
+    const state = moveState
+    if (apply) {
+      move.inspect()
+      if (move.stats.outside) return notify('移动范围外出现变化，已阻止应用。',true)
+    }
+    const adjusted = item && !adding && apply ? move.adjustedItems() : null
+    const parts = !item && apply ? move.parts().map(l => {
+      if (l.kind!=='light') return l
+      const {position,fill,...layer} = l
+      return layer
+    }) : [object]
+    moveState = null
+    move.close()
+    moveMode(false)
+    panel.show(state.panel)
+    if (!apply) {
+      setDirty(state.dirty)
+      grade(doc.stats)
+      refreshView()
+      return
+    }
+    if (item && !(adding && doc.candidate && doc.stats.selected)) {
+      const stack = doc.layers
+      stack.snapshot()
+      stack.items = adding ? [...stack.items,object] : adjusted
+      stack.selected = object.id
+      layersChanged()
+      return
+    }
+    const stack = new LayerStack(doc.layers.original,[...commitLayers(),...parts])
+    stack.selected = object.id
+    const next = makeDocument({base:image,baseName:doc.baseName,round:doc.round+1,layers:stack})
+    previousRound = rememberRound()
+    previousRound.dirty = state.dirty
+    activate(next)
+    modified()
+    next.moveStart = true
+    toggleLayers(true)
+  }
+
   function example() {
     project({ ...ImageDemo.create(), baseName:'海岸灯塔.png', candidateName:'红色灯塔.png', sample:true })
   }
@@ -455,7 +674,7 @@
     $('files').click()
   }
   async function importFiles(files, target) {
-    if (!files.length || busy || view.drag || document.querySelector('dialog[open]')) return
+    if (!files.length || busy || view.drag || view.moving || document.querySelector('dialog[open]')) return
     if (files.length > 2) return notify('一次最多导入两张图片', true)
     if (files.length === 2) target = 'base'
     if ((target === 'base' || doc.candidate) && !await canReplace()) return
@@ -467,6 +686,10 @@
         project({ base:original, candidate, baseName:files[0].name, candidateName:extra?.name })
       } else {
         if (view.tool === 'board') setTool('edit', false)
+        if (paintTimer) compose()
+        archiveLive()
+        doc.layers.live = LayerStack.make('ai','导入重绘',null)
+        doc.layers.selected = doc.layers.live.id
         doc.candidate = candidate
         doc.candidateName = extra.name
         doc.generated = doc.previous = null
@@ -502,7 +725,7 @@
       a.click()
       setTimeout(() => URL.revokeObjectURL(a.href), 30000)
     }
-    if (previousRound && !check.changed) previousRound.dirty = false
+    if (previousRound && !check.changed && !doc.layers.canUndo && !doc.moveStart) previousRound.dirty = false
     modified(false)
     return '已导出 ' + saved
   }
@@ -596,7 +819,7 @@
   }
   document.ondragover = event => {
     event.preventDefault()
-    if (busy || document.querySelector('dialog[open]') || !event.dataTransfer.types.includes('Files')) return
+    if (busy || view.moving || document.querySelector('dialog[open]') || !event.dataTransfer.types.includes('Files')) return
     const multiple = event.dataTransfer.items.length > 1
     const target = dropTarget(event)
     stopDrop()
@@ -653,12 +876,31 @@
     if (busy || document.querySelector('dialog[open]') || e.isComposing || e.defaultPrevented) return
     if (e.key === 'Escape') {
       if (view.drag) view.cancel()
+      else if (view.moving) finishMove(false)
       else if (smart.pending) smart.reset()
       else if (view.tool === 'board') setTool('edit')
+      else if (panel.open) toggleLayers(false)
       return
+    }
+    if (view.moving && !view.drag && e.key==='Enter' && !e.target.closest('button')) {
+      e.preventDefault()
+      e.target.blur?.()
+      return finishMove(true)
     }
     if (view.drag || e.target.isContentEditable || e.target.matches?.('input:not([type=range],[type=checkbox],[type=color]),textarea,select')) return
     const id = shortcuts.action(e)
+    if (view.moving) {
+      const arrow = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]
+      if (arrow) {
+        e.preventDefault()
+        const step = e.shiftKey ? 10 : 1
+        return move.set({...move.t,dx:move.t.dx+step*arrow[0],dy:move.t.dy+step*arrow[1]})
+      }
+      if (!['plus','minus','pan','fit','percent','peek'].includes(id)) {
+        if (id) e.preventDefault()
+        return
+      }
+    }
     if (!id) return
     e.preventDefault()
     if (e.repeat && !['smaller','larger','plus','minus','undo','redo'].includes(id)) return

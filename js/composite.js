@@ -114,11 +114,12 @@
   }
 
   function compose(base, candidate, edit, protect, options = {}) {
-    const { feather = 0, opacity = 1, coverage = null, changeWeights = null } = options;
+    const { feather = 0, opacity = 1, coverage = null, changeWeights = null, layerOpacity = 1, capture } = options;
     validate(base, candidate, edit, protect, coverage);
     if (changeWeights && !bytes(changeWeights, edit.length)) throw new RangeError('变化权重与图像尺寸不匹配。');
     if (!Number.isFinite(feather) || feather < 0
-        || !Number.isFinite(opacity) || opacity < 0 || opacity > 1) {
+        || !Number.isFinite(opacity) || opacity < 0 || opacity > 1
+        || !Number.isFinite(layerOpacity) || layerOpacity < 0 || layerOpacity > 1) {
       throw new RangeError('羽化半径必须非负，不透明度应在 0 到 1 之间。');
     }
     const data = new Uint8ClampedArray(base.data);
@@ -137,6 +138,9 @@
           if (changeWeights) t *= changeWeights[p] / 255;
           if (!t) continue;
           if (weights) t *= weights[x - rect.left];
+          if (capture) capture(x,y,t);
+          t *= layerOpacity;
+          if (!t) continue;
           if (t === 1) {
             data[i] = src[i];
             data[i + 1] = src[i + 1];

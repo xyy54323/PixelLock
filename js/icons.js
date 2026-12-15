@@ -1,5 +1,11 @@
 (() => {
   const lines = {
+    move:'M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3',
+    up:'M12 20V4m-7 7 7-7 7 7',
+    down:'M12 4v16m7-7-7 7-7-7',
+    trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+    check:'M4 12l5 5L20 6',
+    copy:'M8 8h12v13H8zM4 16V4h11',
     stroke: 'M3 17C5 9 7 4 10 5s-1 14 3 14c3 0 4-11 8-11',
     lasso: 'M19 12c-1 3-5 5-9 5-5 0-8-2.5-8-6s4-6.5 9-6.5h1M7 15c-2 0-3 1.5-2.5 3S7 20 8.5 19c2-1.5.5-4-1.5-4m0 4.5c1 2 5 2 7 1M18 2l1.4 3.6L23 7l-3.6 1.4L18 12l-1.4-3.6L13 7l3.6-1.4Z',
     settings: 'M10 2h4l.6 2.6 1.8 1 2.6-.8 2 3.5-2 1.8v3.8l2 1.8-2 3.5-2.6-.8-1.8 1L14 22h-4l-.6-2.6-1.8-1-2.6.8-2-3.5 2-1.8v-3.8l-2-1.8 2-3.5 2.6.8 1.8-1ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
@@ -31,7 +37,9 @@
     lock: 'M5 10h14v10H5ZM8 10V7a4 4 0 1 1 8 0v3m-4 4v2',
     close: 'M6 6l12 12M18 6 6 18'
   }
-  document.querySelectorAll('[data-icon]').forEach(el => {
+  const template = document.querySelector('#layerRow')?.content
+  const elements = [...document.querySelectorAll('[data-icon]'),...(template?.querySelectorAll('[data-icon]') || [])]
+  elements.forEach(el => {
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
     const path = document.createElementNS(icon.namespaceURI, 'path')
     icon.setAttribute('viewBox', '0 0 24 24')

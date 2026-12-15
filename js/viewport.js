@@ -76,6 +76,7 @@ class Viewport {
       imageRendering: this.z >= 3 ? 'pixelated' : 'auto'
     })
     document.querySelector('#percent').textContent = +(this.z * 100).toFixed(1) + '%'
+    this.moving?.layout()
     this.refreshCursor()
   }
   zoom(amount, origin) {
@@ -124,7 +125,8 @@ class Viewport {
     this.mask.putImageData(part, x, y)
   }
   difference() {
-    const { base, result } = this.doc
+    const { result } = this.doc
+    const base = this.compareBase
     const diff = new ImageData(this.w, this.h)
     const a = new Uint32Array(base.data.buffer), b = new Uint32Array(result.data.buffer)
     const pixels = new Uint32Array(diff.data.buffer)
@@ -137,8 +139,18 @@ class Viewport {
     }
     return diff
   }
+  get compareBase() {
+    return this.layersOpen ? this.doc.layers.original : this.doc.base
+  }
   paint() {
     const d = this.doc
+    if (this.moving) {
+      this.split.hidden = this.mask.canvas.hidden = true
+      this.screen.putImageData(this.peek ? d.result : this.moving.image,0,0)
+      this.moving.layout()
+      this.refreshCursor()
+      return
+    }
     const mode = this.peek ? 'base' : this.mode
     const ghost = !this.peek && d.candidate && document.querySelector('#ghost').checked
     this.split.hidden = mode !== 'split' || ghost
@@ -156,17 +168,19 @@ class Viewport {
       ghostLayer.width = 0
     } else if (mode === 'split') {
       this.screen.putImageData(d.result, 0, 0)
-      this.screen.putImageData(d.base, 0, 0, 0, 0, Math.round(this.w * this.division), this.h)
+      this.screen.putImageData(this.compareBase, 0, 0, 0, 0, Math.round(this.w * this.division), this.h)
       document.querySelector('#splitLine').style.left = this.division * 100 + '%'
     } else {
       const useBase = this.tool === 'board'
-      const source = useBase ? d.base : mode === 'diff' ? this.difference() : d[mode]
+      const source = useBase || mode === 'base' ? this.compareBase : mode === 'diff' ? this.difference() : d[mode]
       this.screen.putImageData(source, 0, 0)
     }
     if (!this.mask.canvas.hidden) this.tint()
     this.refreshCursor()
   }
   action(pt) {
+    if (this.moving) return this.space || this.peek || !this.hit(pt) ? 'pan' : 'move'
+    if (this.layersOpen && this.split.hidden) return 'pan'
     if (this.space || this.tool === 'hand') return 'pan'
     if (!this.split.hidden) return 'split'
     if (this.peek || this.mode !== 'result' || document.querySelector('#ghost').checked) return 'pan'
@@ -223,7 +237,7 @@ class Viewport {
     const pt = this.point(pos)
     const type = this.drag?.type || this.action(pt)
     this.stage.style.cursor = type === 'pan' ? (this.drag ? 'grabbing' : 'grab') :
-      type === 'split' ? 'ew-resize' : type === 'rect' || type === 'smart' ? 'crosshair' : 'none'
+      type === 'move' ? 'move' : type === 'split' ? 'ew-resize' : type === 'rect' || type === 'smart' ? 'crosshair' : 'none'
     const brush = ['edit','protect','erase','board'].includes(type) && this.hit(pt)
     this.cursor.hidden = !brush
     this.footprint.canvas.hidden = !brush || !!this.drag
@@ -244,12 +258,16 @@ class Viewport {
   begin(e) {
     if (this.drag) return
     const pos = this.local(e), pt = this.point(pos)
-    const type = e.button === 1 ? 'pan' : this.action(pt)
+    const handle = this.moving && !this.space && !this.peek && e.target.dataset.handle
+    const type = e.button === 1 ? 'pan' : handle ? 'move' : this.action(pt)
     if (e.button > 1 && !(type === 'smart' && e.button === 2)) return
-    const drawing = !['split', 'pan'].includes(type)
+    const drawing = !['split', 'pan','move'].includes(type)
     this.stage.setPointerCapture(e.pointerId)
     this.drag = { id:e.pointerId, type, pos, start:pt, last:pt, x:this.x, y:this.y, drawing }
-    if (type === 'smart') {
+    if (type === 'move') {
+      Object.assign(this.drag,{handle,t:this.moving.t,center:this.moving.center})
+      return
+    } else if (type === 'smart') {
       if (!this.overlay) { this.overlay = true; this.paint() }
       this.drag.points = []
       this.drag.selection = this.selection
@@ -299,6 +317,8 @@ class Viewport {
       this.y = d.y + pos.y - d.pos.y
       this.fitting = false
       this.layout()
+    } else if (type === 'move') {
+      this.moving.drag(d,pt)
     } else if (type === 'split') {
       this.division = Math.max(0, Math.min(1, pt.x / this.w))
       this.paint()
@@ -327,6 +347,7 @@ class Viewport {
     this.move(e)
     this.drag = null
     this.rect.hidden = true
+    if (d.type === 'move') this.moving.inspect()
     if (d.type === 'smart') {
       this.smartPath.setAttribute('hidden', '')
       this.refreshCursor()
@@ -345,6 +366,12 @@ class Viewport {
   }
   cancel() {
     if (!this.drag) return
+    if (this.drag.type === 'move') {
+      const t = this.drag.t
+      this.drag = null
+      this.moving.set(t)
+      return
+    }
     if (this.drag.type === 'smart') this.smartPath.setAttribute('hidden', '')
     else if (this.drag.type === 'board') this.doc.board.cancel()
     else if (this.drag.drawing) this.doc.history.cancel()

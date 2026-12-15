@@ -343,3 +343,68 @@ figcaption {color:#bfc4ce;margin-top:7px;font-size:12px;line-height:20px}
 @keyframes turn {to {transform:rotate(360deg)}}
 @media(prefers-reduced-motion: reduce){#generateDialog.working #generationProgress:before{animation:none}}
 @media(max-width:1100px) {#name{max-width:16vw} header{gap:6px} header .outline,header .primary {padding:0 10px}}
+
+/* Layer workspace and object transforms */
+#panelTabs {margin:14px 16px 0;background:#131519;flex:none}
+#panelTabs button {flex:1}
+#panelTabs button[aria-pressed=true] {color:var(--accent);background:#c2f57016}
+#layerCount {font-size:11px;color:inherit}
+body:not(.showLayers) #layerPanel,body:not(.moving) :is(#movePanel,#moveToolbar),
+.showLayers aside section:not(#layerPanel,.verify),
+.drawingBoard #panelTabs,.moving #panelTabs,
+.moving aside section:not(#movePanel,.verify),
+.moving .toolbar>:not(#moveToolbar) {display:none}
+.moving .toolbar {display:flex;justify-content:center}
+#moveToolbar {gap:12px}
+#moveToolbar .primary {min-width:96px}
+#moveBox {position:absolute;outline:1px solid var(--accent);box-shadow:0 0 0 2px #0007,inset 0 0 0 1px #0006;cursor:move;pointer-events:none}
+#moveBox i {position:absolute;width:10px;height:10px;background:#f8fff0;border:1px solid #283617;border-radius:2px;box-shadow:0 1px 3px #0006;pointer-events:auto}
+#moveBox i:after {content:'';position:absolute;inset:-4px}
+#moveBox [data-handle=nw] {left:-5px;top:-5px;cursor:nwse-resize}
+#moveBox [data-handle=ne] {right:-5px;top:-5px;cursor:nesw-resize}
+#moveBox [data-handle=sw] {left:-5px;bottom:-5px;cursor:nesw-resize}
+#moveBox [data-handle=se] {right:-5px;bottom:-5px;cursor:nwse-resize}
+#moveBox [data-handle=turn] {left:calc(50% - 6px);top:-32px;width:12px;height:12px;border-radius:50%;cursor:grab;background:var(--accent)}
+#moveBox [data-handle=turn]:before {content:'';position:absolute;top:11px;left:4px;width:1px;height:19px;background:var(--accent);box-shadow:0 0 1px #000}
+#moveBox.tiny i:not([data-handle=turn]) {display:none}
+#movePanel p,#layerNote {font-size:12px;line-height:1.7;color:#a8afbc;margin:12px 0 0}
+#movePanel #moveWarning {color:#ffbf94}
+#moveReset svg {width:15px}
+#moveFill {padding-top:18px;border-top:1px solid var(--line);margin-top:20px}
+#repairActions button,#layerMove {width:100%;color:var(--accent);border-color:#c2f57038;background:#c2f5700b;padding-inline:5px;gap:4px}
+#repairActions button:enabled:hover,#layerMove:enabled:hover {background:#c2f5701b}
+#moveLocal,#moveLightToggle {margin:9px auto 0}
+.moving :is(header,nav) button[inert]:not([aria-pressed=true]) {opacity:.42}
+.showLayers nav [data-tool][aria-pressed=true] {color:#b1b7c0;background:none}
+#movePanel .fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+#generateDialog.repair .previews {grid-template-columns:repeat(2,minmax(0,1fr))}
+#layerPanel {min-width:0}
+#addLayer {color:var(--accent);gap:3px}
+#addLayer svg {width:15px}
+#layerList {display:grid;gap:3px;margin:16px -6px 8px;max-height:max(168px,100vh - 504px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#494d55 transparent}
+.layerRow {display:flex;align-items:center;padding:5px 6px 5px 2px;gap:3px;min-width:0;border:1px solid transparent;border-radius:8px}
+.layerRow:hover {background:#ffffff06}
+.layerRow.active {background:#c2f5700e;border-color:#c2f57049}
+.layerRow.active [data-layer-action=select] {color:var(--accent)}
+.layerRow button.icon {flex:none;position:relative}
+.layerRow button.icon[aria-pressed=true] {background:none;color:#d5d9e0}
+.layerRow button.icon[aria-pressed=false]:after {content:'';position:absolute;width:21px;height:1.5px;background:currentColor;transform:rotate(45deg);box-shadow:0 0 0 1px var(--app)}
+.layerRow button[aria-pressed=false]+button {opacity:.58}
+.layerRow [data-layer-action=select] {padding:3px;min-width:0;flex:1;gap:10px;text-align:left;height:42px}
+.layerRow canvas {background:conic-gradient(#30343a 25%,#22262c 0 50%,#30343a 0 75%,#22262c 0) 0 0/12px 12px;width:46px;height:36px;flex:none;border-radius:5px;outline:1px solid #ffffff12}
+.layerRow span {overflow:hidden;text-overflow:ellipsis;flex:1}
+.layerRow small {font-size:11px;color:var(--muted)}
+.layerRow input {width:100%;background:#111318;border:none}
+.layerActions {padding:4px 0;border-top:1px solid var(--line);margin-bottom:5px}
+#layerDelete:enabled:hover {color:#ffb59e}
+@media(max-height:800px) {
+  #panelTabs {margin:8px 14px 0}
+  #panelTabs button {height:26px}
+  nav {padding:10px 0;gap:4px}
+  nav button {min-height:48px}
+}
+@media(max-height:650px) {
+  nav {padding:6px 0;gap:3px}
+  nav button {min-height:44px}
+  nav i {margin:3px}
+}

@@ -1,0 +1,99 @@
+'use strict'
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const Stack = require('../js/layers.js')
+require('../js/composite.js')
+require('../js/smart-mask.js')
+const Raster = require('../js/move-raster.js')
+
+globalThis.ImageData = class {
+  constructor(data,width,height) {Object.assign(this,{data,width,height})}
+}
+function base(width,height) {
+  const data = new Uint8ClampedArray(width*height*4)
+  for (let i=0;i<data.length;i+=4) data.set([12,23,34,255],i)
+  return new ImageData(data,width,height)
+}
+
+test('translate through a protected target, verify both footprints and reject a stray edit',() => {
+  const image = base(6,2)
+  image.data.set([51,103,74,255,42,90,0,255])
+  const edit = new Uint8Array(12), protect = new Uint8Array(12)
+  edit[0]=edit[1]=255
+  protect[3]=255
+  const part = Raster.cut(image,edit,protect)
+  const shifted = Raster.transform(part,{dx:3},6,2)
+  const clipped = Stack.except(shifted,protect,6)
+  assert.deepEqual([...part.mask],[1,1])
+  assert.deepEqual([...clipped.mask],[0,1])
+  const items = [Stack.make('repair','fill',Raster.fill(image,part)),Stack.make('object','move',clipped)]
+  const output = Stack.render(image,items)
+  assert.deepEqual(output.data.slice(12,16),image.data.slice(12,16))
+  assert.deepEqual(output.data.slice(16,20),image.data.slice(4,8))
+  assert.equal(Stack.inspect(image,output,items).outside,0)
+  output.data[12]++
+  output.data[44]++
+  assert.equal(Stack.inspect(image,output,items).outside,2)
+  protect[4]=255
+  assert.equal(Stack.except(shifted,protect,6),null)
+})
+
+test('shadow mask excludes overlapping objects, protection and far corners',() => {
+  const image = base(38,33)
+  const mask = new Uint8Array(49).fill(1)
+  const src = {x:10,y:11,width:7,height:7,mask}
+  const dst = {...src,x:14,y:10}
+  const protect = new Uint8Array(38*33)
+  protect[19*38+19]=255
+  const edit = Stack.lighting(image,src,dst,protect)
+  for (const part of [src,dst]) for (let y=0; y<7; y++) for (let x=0; x<7; x++) {
+    assert.equal(edit[(part.y+y)*38+part.x+x],0)
+  }
+  assert.equal(edit[0],0)
+  assert.equal(edit[19*38+19],0)
+  assert.equal(edit[19*38+18],255)
+  assert.equal(edit.at(-1),0)
+})
+
+test('transparent foreground blends over lower layers while a replacement can clear alpha',() => {
+  const paper = base(2,1)
+  const part = {x:0,y:0,width:2,height:1,data:Uint8ClampedArray.of(112,123,134,128,10,20,30,0),mask:Uint8Array.of(1,1)}
+  const object = Stack.make('object','top',part)
+  assert.deepEqual([...Stack.render(paper,[object]).data],[62,73,84,255,12,23,34,255])
+  assert.deepEqual([...Stack.render(paper,[{...object,kind:'ai'}]).data],[...part.data])
+  assert.deepEqual([...Stack.render(paper,[{...object,opacity:50}]).data],[37,48,59,255,12,23,34,255])
+  assert.deepEqual([...paper.data],[12,23,34,255,12,23,34,255])
+  assert.throws(() => Stack.render(paper,[{...object,part:{...part,x:1}}]),RangeError)
+})
+
+test('mixed opacity and reorder history shares source buffers and drops redo on a new edit',() => {
+  const image = base(2,1)
+  const a = Stack.make('ai','A',Raster.cut(image,Uint8Array.of(0,255)))
+  const b = Stack.make('object','B',Raster.cut(image,Uint8Array.of(255,0)))
+  const stack = new Stack(image,[a,b])
+  stack.change(a,{opacity:64},true)
+  stack.change(a,{opacity:7},true)
+  assert.equal(stack.items[0].opacity,7)
+  assert.equal(stack.items[0].part,a.part)
+  stack.step(true)
+  assert.equal(stack.canUndo,false)
+  assert.equal(stack.items[0],a)
+  stack.reorder(a,1)
+  assert.deepEqual(stack.items,[b,a])
+  assert.equal(stack.canRedo,false)
+  stack.remove(b)
+  stack.step(true)
+  assert.deepEqual(stack.items,[b,a])
+  stack.step(false)
+  assert.deepEqual(stack.items,[a])
+})
+
+test('two exact per-pixel feather weights remain adjustable over different backgrounds',() => {
+  const candidate = base(2,1)
+  candidate.data.set([212,223,234,255,112,123,134,255])
+  const item = Stack.make('ai','paint',Raster.cut(candidate,Uint8Array.of(255,255)),{strength:Float64Array.of(.5,.75)})
+  const paper = base(2,1)
+  assert.deepEqual([...Stack.render(paper,[{...item,opacity:40}]).data],[52,63,74,255,42,53,64,255])
+  paper.data.fill(255)
+  assert.deepEqual([...Stack.render(paper,[item]).data],[234,239,245,255,148,156,164,255])
+})

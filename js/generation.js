@@ -7,6 +7,7 @@ class Generation {
     for (const el of this.dialog.querySelectorAll('[id]')) this[el.id] = el
     this.serial = 0
     this.running = false
+    this.options = {}
     this.settings = new DesktopSettings(config => {
       this.remember(config.hasKey)
       if (this.dialog.open) {
@@ -33,7 +34,7 @@ class Generation {
     this.dialog.ondragover = event => {
       if (!event.dataTransfer.types.includes('Files')) return
       event.preventDefault()
-      if (!this.running && !this.reading) this.referenceBox.classList.add('receiving')
+      if (!this.options.repair && !this.running && !this.reading) this.referenceBox.classList.add('receiving')
     }
     this.dialog.ondragleave = event => {
       if (!this.dialog.contains(event.relatedTarget)) this.referenceBox.classList.remove('receiving')
@@ -56,6 +57,7 @@ class Generation {
     this.dialog.onclose = () => {
       if (this.dialog.open) return
       this.serial++
+      this.resetOptions()
       this.setReference(null)
       this.prepared = this.input = this.doc = null
       this.sendPhoto.width = this.sendMask.width = 1
@@ -64,8 +66,17 @@ class Generation {
       if (this.running && !this.canceled) this.progress(step)
     })
   }
+  resetOptions() {
+    if (this.options.repair) {
+      this.dialog.classList.remove('repair')
+      this.referenceBox.hidden = false
+      this.generationTitle.lastChild.nodeValue = this.originalTitle
+      this.prompt.value = this.originalPrompt
+    }
+    this.options = {}
+  }
   async loadReference(files) {
-    if (!this.dialog.open || this.running || this.reading || !files.length) return
+    if (this.options.repair || !this.dialog.open || this.running || this.reading || !files.length) return
     const task = this.reading = {}
     this.generationError.hidden = true
     this.controls()
@@ -122,7 +133,8 @@ class Generation {
   }
   controls() {
     this.generate.disabled = this.running || this.checking || !this.ready || !!this.reading || (!this.reference && !this.prompt.value.trim())
-    this.addReference.disabled = this.replaceReference.disabled = this.removeReference.disabled = this.running || !!this.reading
+    this.addReference.disabled = this.replaceReference.disabled = this.removeReference.disabled =
+      !!this.options.repair || this.running || !!this.reading
     this.referenceAction.textContent = this.reading ? '正在读取…' : '添加参考图'
     this.generate.hidden = this.running
     this.cancelGeneration.hidden = !this.running
@@ -146,6 +158,8 @@ class Generation {
   showTime() {
     const elapsed = Math.floor((Date.now() - this.started) / 1000)
     this.generationProgress.textContent = this.running ? this.step + ' · ' + elapsed + ' 秒' :
+      this.options.lighting ? '白色区域用于修正光影，移动后的物体已锁定。' :
+      this.options.repair ? 'AI 只补全原位置的背景，移动的物体由本机保留。' :
       this.doc?.candidate ? '从本轮原图重绘。要保留当前效果，请先点「继续编辑」' :
       this.doc?.round > 1 ? '本轮原图为第 ' + (this.doc.round - 1) + ' 轮的合成图' :
       '结果将作为新候选图，可切回上一版'
@@ -210,8 +224,9 @@ class Generation {
     this.codexStatus.className = this.ready ? 'ready' : 'problem'
     this.controls()
   }
-  open(doc) {
+  open(doc, options = {}) {
     if (this.dialog.open) return
+    this.resetOptions()
     this.setReference(null)
     this.doc = doc
     this.prepared = EditPatch.prepare(doc.base,doc.edit,doc.protect)
@@ -237,7 +252,7 @@ class Generation {
     }
     this.input = { image:visible, mask:guide }
     // Resolve against the current mask and crop, even after changing the selection.
-    const sketch = doc.board?.reference(this.prepared.box,guide)
+    const sketch = !options.repair && doc.board?.reference(this.prepared.box,guide)
     if (sketch) this.setReference(sketch,'画板草稿',true)
     for (const [canvas, raster] of [[this.sendPhoto,visible],[this.sendMask,guide]]) {
       canvas.width = w
@@ -247,6 +262,19 @@ class Generation {
     this.cropSize.textContent = w + ' × ' + h
     this.generationError.hidden = true
     this.canceled = false
+    this.options = options
+    if (options.repair) {
+      this.dialog.classList.add('repair')
+      this.referenceBox.hidden = true
+      // The heading also contains the spark icon. Only change its text node.
+      this.originalTitle = this.generationTitle.lastChild.nodeValue
+      this.generationTitle.lastChild.nodeValue = options.lighting ? 'AI 融合光影' : 'AI 补原位'
+      this.originalPrompt = this.prompt.value
+      this.promptLabel.textContent = options.lighting ? '如何融合光影？' : '如何补全背景？'
+      this.prompt.placeholder = options.lighting ? '描述需要的光影与倒影。' : '描述原位置应延续的背景。'
+      this.prompt.value = options.lighting ? options.prompt :
+        '移除选区内的物体，用周围的背景自然补全原位置。延续原有纹理、透视和光照，保持边缘连贯，不添加新物体。'
+    }
     this.showTime()
     this.dialog.showModal()
     let api = false
@@ -319,7 +347,8 @@ class Generation {
       // never turn the removed subject into a color reference.
       const region = this.doc.protected ? EditPatch.selection(edit,protect,base.width,box,true) : selection
       const provider = this.api ? 'API · ' + this.config.model : 'Codex'
-      this.install({box,source,patch,reframed,region,provider},t)
+      const install = this.options.install ?? this.install
+      await install({box,source,patch,reframed,region,provider},t)
       this.dialog.close()
     } catch (error) {
       this.generationError.textContent = error.message || '本次生成未完成，请检查连接。'
