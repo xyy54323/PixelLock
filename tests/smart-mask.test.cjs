@@ -8,6 +8,10 @@ const path = (...coordinates) => coordinates.map(([x, y]) => ({ x, y }));
 test('click tolerance is measured on screen and prompts keep image coordinates', () => {
   const input = path([15.1, 20.25], [15.1, 20.25], [19.1, 23.25]);
   assert.deepEqual(gesture(input, .5), { kind:'point', box:null, points:[input[0]] });
+  for (const mode of ['lasso','stroke']) {
+    assert.deepEqual(gesture(input,.5,mode), {kind:'point',box:null,points:[input[0]]});
+  }
+  assert.throws(() => gesture(input,1,'unknown'), RangeError);
   assert.equal(gesture(input, 2).kind, 'stroke');
   assert.deepEqual(gesture(input.slice(0, 1), 10).points, [input[0]]);
   assert.throws(() => gesture([]), RangeError);
@@ -27,6 +31,30 @@ test('rough loops close in both directions, with integer bounds and one interior
   const { kind, points:[{ x, y }] } = gesture(concave);
   assert.equal(kind, 'lasso');
   assert.ok(x > 0 && y > 0 && x < 100 && y < 100 && (x < 20 || x > 80 || y < 20));
+});
+
+test('lasso closes an open outline while stroke stays on the drawn path even for a closed loop', () => {
+  const open = path([12,8],[92,8],[92,68],[12,68]);
+  const closed = [...open,open[0]];
+  const expected = {kind:'lasso',box:{x:12,y:8,width:80,height:60},points:[{x:52,y:38}]};
+  assert.deepEqual(gesture(open,1,'lasso'),expected);
+  assert.deepEqual(gesture(open.slice().reverse(),1,'lasso'),expected);
+  assert.deepEqual(gesture(closed,1,'lasso'),expected);
+  const stroke = gesture(closed,1,'stroke');
+  assert.equal(stroke.kind,'stroke');
+  assert.equal(stroke.box,null);
+  assert.ok(stroke.points.length > 1 && stroke.points.length <= 8);
+  assert.ok(stroke.points.every(({x,y}) => x===12 || x===92 || y===8 || y===68));
+});
+
+test('a degenerate lasso requests a new gesture instead of selecting the background', () => {
+  for (const input of [
+    path([0,0],[400,0]), path([10,10],[300,300],[10,10]),
+    path([10,10],[300,300],[250,251],[10,10]), path([0,0],[4,0],[4,8],[0,8])
+  ]) {
+    assert.throws(() => gesture(input,1,'lasso'), /画一个圈.*线条/);
+    assert.equal(gesture(input,1,'stroke').kind,'stroke');
+  }
 });
 
 test('strokes use equal path distances, ignore pauses, and stay within the prompt limit', () => {

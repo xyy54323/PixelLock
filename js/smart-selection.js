@@ -1,74 +1,45 @@
 'use strict'
 
-const smartHint = '点击物体，沿轮廓粗圈，或在物体上划一笔。'
-
 class SmartSelection {
-  constructor(view, onApply, onExit, onState) {
+  constructor(view, onCommit, onState) {
     this.view = view
-    this.onApply = onApply
-    this.onExit = onExit
+    this.onCommit = onCommit
     this.onState = onState
     this.serial = 0
-    this.steps = []
-    this.cursor = 0
     this.queue = []
     this.status = document.getElementById('smartStatus')
     this.expand = document.getElementById('smartExpand')
-    this.confirm = document.getElementById('smartApply')
-    this.cancel = document.getElementById('smartCancel')
-    this.confirm.onclick = () => this.apply()
-    this.cancel.onclick = () => this.reset()
-    document.getElementById('smartExit').onclick = () => this.onExit()
+    this.expand.onchange = () => { this.adjusting = null }
   }
 
-  get pending() { return this.working || !!this.cursor }
-  get hasHistory() { return this.working || !!this.steps.length }
-  get canUndo() { return this.pending }
-  get canRedo() { return !this.working && this.cursor < this.steps.length }
+  get pending() { return this.working }
+  get objects() { return this.view.doc.history.selection?.objects ?? [] }
 
-  update(state, text) {
+  hint() {
+    return this.view.selection === 'stroke' ? '在物体上划一笔，右键排除误选。' : '沿物体外侧画圈，松开自动闭合。'
+  }
+
+  update(state, text = this.hint()) {
     this.working = state === 'busy'
     this.status.dataset.state = state
     this.status.textContent = text
-    this.confirm.disabled = this.working || !this.view.smartPreview
-    this.cancel.disabled = !this.hasHistory
     this.onState()
   }
 
-  reset(repaint = true) {
+  reset() {
     this.serial++
-    this.steps.length = this.queue.length = this.cursor = 0
-    this.view.smartPreview = null
-    this.update('idle',smartHint)
-    if (repaint) this.view.paint()
+    this.queue.length = 0
+    this.adjusting = null
+    this.update('idle')
   }
 
-  step(action) {
-    if (action === 'undo' && this.canUndo) {
-      if (this.queue.length) {
-        this.queue.pop()
-        return
-      }
-      if (this.working) this.serial++
-      else this.cursor--
-    } else if (action === 'redo' && this.canRedo) this.cursor++
-    else return
-    this.preview(true)
-  }
-
-  // Each positive gesture owns an independent object. A negative prompt
-  // revises just that object, so undo can recover its previous shape.
-  objects() {
-    const objects = new Map()
-    for (let i = 0; i < this.cursor; i++) {
-      const step = this.steps[i]
-      objects.set(step.id,step)
-    }
-    return [...objects.values()]
+  cancelLast() {
+    if (this.queue.length) this.queue.pop()
+    else this.reset()
   }
 
   target(point) {
-    const objects = this.objects().reverse()
+    const objects = [...this.objects].reverse()
     const x = Math.floor(point.x), y = Math.floor(point.y)
     let nearest, distance = Infinity
     for (const item of objects) {
@@ -119,41 +90,87 @@ class SmartSelection {
     return data
   }
 
-  preview(fresh = false) {
-    const doc = this.view.doc
-    const parts = this.objects().map(step => step.part)
-    this.view.smartPreview = SmartMask.union(parts,doc.base,+this.expand.value)
-    this.view.overlay = true
-    this.view.paint()
-    if (!fresh && this.working) return
-    if (!this.view.smartPreview) return this.update('idle',smartHint)
-    const {box,mask} = this.view.smartPreview
-    let count = doc.stats.selected
-    for (let y = 0, i = 0; y < box.height; y++) {
-      let pixel = (y+box.y)*doc.base.width+box.x
-      for (let x = 0; x < box.width; x++, pixel++, i++) {
-        if (mask[i] && !doc.edit[pixel] && !doc.protect[pixel]) count++
+  // Remove only the pixels owned by the current run of smart selections,
+  // then add the revised union. A brush or rectangle starts a new run, so a
+  // correction can never erase pixels already selected manually.
+  write(objects) {
+    const {base,edit,protect,history} = this.view.doc
+    const prior = history.selection?.added
+    const radius = +this.expand.value
+    const {mask,box} = SmartMask.union(objects.map(item => item.part),base,radius)
+    history.begin()
+    try {
+      if (prior) {
+        const previous = SmartMask.union([prior],base,0)
+        history.applyMask(previous.mask,previous.box,'subtract')
       }
+      for (let y = 0, i = 0; y < box.height; y++) {
+        let pixel = (y+box.y)*base.width+box.x
+        for (let x = 0; x < box.width; x++, pixel++, i++) {
+          if (edit[pixel] || protect[pixel]) mask[i] = 0
+        }
+      }
+      history.applyMask(mask,box)
+      const added = SmartMask.pack(mask,box)
+      const bytes = objects.reduce((sum,item) => sum+item.part.bits.byteLength,added?.bits.byteLength ?? 0)
+      const changed = history.commit({objects,added,radius,bytes})
+      if (changed) this.onCommit()
+      return changed
+    } catch (error) {
+      history.cancel()
+      throw error
     }
-    this.update('ready','已选 ' + count.toLocaleString('zh-CN') + ' 像素。可继续选，按 Enter 应用。')
   }
 
-  // Serialize rapid clicks instead of letting a later request discard an
-  // unfinished selection. Reset invalidates this batch, including late replies.
-  async gesture(path,{alt,zoom}) {
-    this.queue.push({gesture:SmartMask.gesture(path,zoom),alt})
+  adjust() {
+    const {history} = this.view.doc
+    const current = history.selection
+    if (!current || this.view.drag) return
+    // Keep a continuous slider drag as one edit.
+    const extending = this.adjusting === current
+    if (extending) history.undo()
+    try {
+      const changed = this.write(current.objects)
+      this.adjusting = changed ? history.selection : null
+      if (extending && !changed) this.onCommit()
+      if (!this.working) this.update('ready')
+    } catch (error) {
+      if (extending) history.redo()
+      this.update('error',error.message)
+    }
+  }
+
+  // Switching tools does not invalidate an input. Only clearing, cancelling
+  // or changing the document invalidates results that are still in flight.
+  async gesture(path,{alt,zoom,mode}) {
+    let gesture
+    try { gesture = SmartMask.gesture(path,zoom,mode) }
+    catch (error) {
+      if (!this.working) this.update('error',error.message)
+      return
+    }
+    this.queue.push({gesture,alt})
     if (this.working) return
     const serial = this.serial
     while (this.queue.length) {
       const {gesture,alt} = this.queue.shift()
       this.update('busy',alt ? '正在调整选区…' : '正在本机识别物体…')
       try {
+        const previous = this.view.doc.history.selection
         const step = await this.identify(gesture,alt,serial)
+        // Never start a second history transaction during a manual stroke.
+        while (this.view.drag && serial === this.serial) {
+          await new Promise(resolve => requestAnimationFrame(resolve))
+        }
         if (serial !== this.serial) return
-        this.steps.length = this.cursor
-        this.steps.push(step)
-        this.cursor++
-        this.preview(!this.queue.length)
+        if (alt && previous !== this.view.doc.history.selection) {
+          throw new Error('选区已改变，请重新标记要排除的部分。')
+        }
+        const objects = [...this.objects]
+        if (alt) objects[step.id] = step
+        else objects.push({...step,id:objects.length})
+        this.write(objects)
+        if (!this.queue.length) this.update('ready')
       } catch (error) {
         if (serial !== this.serial) return
         this.update('error',error.message)
@@ -192,21 +209,6 @@ class SmartSelection {
     if (!raw.some((value,i) => value && !doc.protect[(crop.y+Math.floor(i/crop.width))*doc.base.width+crop.x+i%crop.width])) {
       throw new Error('没有可选的像素，请检查保护区或重新圈选。')
     }
-    return {id:previous ? previous.id : this.cursor,crop,box,points,part:SmartMask.pack(raw,crop)}
-  }
-
-  apply() {
-    if (this.confirm.disabled || this.view.drag || this.view.tool !== 'smart') return
-    const {mask,box} = this.view.smartPreview
-    const history = this.view.doc.history
-    history.begin()
-    try {
-      history.applyMask(mask,box)
-      const changed = history.commit()
-      this.onApply(changed)
-    } catch (error) {
-      history.cancel()
-      this.update('error',error.message)
-    }
+    return {id:previous ? previous.id : this.objects.length,crop,box,points,part:SmartMask.pack(raw,crop)}
   }
 }

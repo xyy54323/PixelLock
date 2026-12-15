@@ -56,7 +56,10 @@
     return points;
   }
 
-  function gesture(points, zoom = 1) {
+  function gesture(points, zoom = 1, mode) {
+    if (mode !== undefined && mode !== 'lasso' && mode !== 'stroke') {
+      throw new RangeError('请选择线圈或线条。');
+    }
     if (!Array.isArray(points) || !points.length || !Number.isFinite(zoom) || zoom <= 0) {
       throw new RangeError('智能选择轨迹无效。');
     }
@@ -84,9 +87,10 @@
       return { kind:'point', box:null, points:[{ x:path[0].x, y:path[0].y }] };
     }
     const gap = distance(path[0], path[path.length - 1]);
-    // Close a small gap automatically, but never turn a back-and-forth line
-    // into a bounding box simply because its endpoints happen to meet.
-    if (Math.min(width, height) * zoom >= 6 && gap <= Math.max(6 / zoom, length * .2)
+    // Explicit lassos close from the last point to the first. Only legacy
+    // callers without a mode use the endpoint gap to infer intent.
+    const loop = mode === 'lasso' || (mode === undefined && gap <= Math.max(6 / zoom, length * .2));
+    if (loop && Math.min(width, height) * zoom >= 6
         && Math.abs(area2) >= .3 * width * height) {
       const inside = interiorPoint(path, left, top, width, height);
       if (inside) {
@@ -94,6 +98,9 @@
         const box = { x, y, width:Math.ceil(right) - x, height:Math.ceil(bottom) - y };
         return { kind:'lasso', box, points:[inside] };
       }
+    }
+    if (mode === 'lasso') {
+      throw new RangeError('请沿物体外侧画一个圈，或切换到「线条」沿物体划一笔。');
     }
     const count = Math.min(8, Math.max(3, 1 + Math.floor(length * zoom / 18)));
     return { kind:'stroke', box:null, points:resample(path, length, count) };

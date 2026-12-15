@@ -4,8 +4,8 @@ class Shortcuts {
   static groups = [
     ['工具', [
       ['edit','修改画笔 / 画板画笔','B'], ['protect','保护画笔','P'],
-      ['erase','擦除 / 画板橡皮','E'], ['rect','框选','R'],
-      ['smart','智能选择','W'], ['board','画板','D'], ['hand','抓手','H'],
+      ['erase','擦除 / 画板橡皮','E'], ['rect','矩形框选','R'],
+      ['smart','智能线圈','W'], ['board','画板','D'], ['hand','抓手','H'],
       ['smaller','减小画笔','['], ['larger','增大画笔',']']
     ]],
     ['编辑', [

@@ -7,11 +7,7 @@
   const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))
   const view = new Viewport({ changed: masksChanged, inkChanged,
     smartGesture:(points,keys) => smart.gesture(points,keys) })
-  const smart = new SmartSelection(view, changed => {
-    setTool('edit')
-    if (changed) masksChanged()
-    else notify('选区没有变化')
-  }, () => setTool('edit'), () => {
+  const smart = new SmartSelection(view, () => masksChanged(true), () => {
     if (doc?.stats) { grade(doc.stats); updateHistory() }
   })
   const brushes = new BrushPicker(() => boardPen(false))
@@ -97,15 +93,14 @@
   }
   function updateHistory() {
     const board = view.tool === 'board'
-    const preview = view.tool === 'smart' && smart.hasHistory
-    const history = board ? doc.board : preview ? smart : doc.history
-    $('undo').disabled = !history.canUndo
-    $('redo').disabled = !history.canRedo
+    const history = board ? doc.board : doc.history
+    $('undo').disabled = !history.canUndo && (board || !smart.pending)
+    $('redo').disabled = !history.canRedo || (!board && smart.pending)
     $('boardClear').disabled = !doc.board?.hasInk
     $('boardTool').classList.toggle('hasInk', !!doc.board?.hasInk)
     $('boardTool').title = shortcuts.title('board',doc.board?.hasInk ? '继续绘制本轮草稿' : '在修改区内画彩色草稿')
     for (const [id,label] of [['undo','撤销'],['redo','重做']]) {
-      const text = label + (board ? '草稿' : preview ? '智能选择' : '蒙版')
+      const text = label + (board ? '草稿' : '蒙版')
       $(id).setAttribute('aria-label', text)
       $(id).title = shortcuts.title(id,text)
     }
@@ -135,24 +130,31 @@
   }
   function setTool(tool, show = true) {
     if (view.drag) return
-    const leavingSmart = view.tool === 'smart' && tool !== 'smart'
     const leavingBoard = view.tool === 'board' && tool !== 'board'
     if (tool === 'board') {
-      if (show && smart.pending) return notify('请先应用或取消智能选区')
+      if (show && smart.pending) return notify('正在识别物体，请稍候')
       if (show && !doc.stats.selected) return notify('请先选出要画的区域')
       doc.board ??= new SketchBoard(doc)
       boardPen(false)
     }
-    if (leavingSmart || (tool === 'smart' && view.tool !== 'smart')) smart.reset(false)
     view.tool = tool
-    document.body.classList.toggle('smartSelecting', tool === 'smart')
+    $('selectionModes').hidden = tool !== 'rect'
+    $('brushSize').hidden = tool === 'rect'
+    $('smartOptions').hidden = view.selection === 'rect'
+    for (const b of all('[data-selection]')) b.setAttribute('aria-pressed',b.dataset.selection === view.selection)
+    if (tool === 'rect' && !smart.pending) smart.update('idle')
     document.body.classList.toggle('drawingBoard', tool === 'board')
     all('button[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool))
     updateHistory()
-    if (show && (tool !== 'hand' || leavingBoard || leavingSmart)) {
+    if (show && (tool !== 'hand' || leavingBoard)) {
       view.overlay = true
       setMode('result')
     } else view.refreshCursor()
+  }
+  function selectShape(shape) {
+    if (view.drag) return
+    view.selection = shape
+    setTool('rect')
   }
   function refreshView() {
     buttons.forEach(b => {
@@ -160,7 +162,7 @@
       b.setAttribute('aria-pressed', b.dataset.view === view.mode)
     })
     const hint = $('hint')
-    hint.textContent = view.tool === 'board' || view.tool === 'smart' ? '' :
+    hint.textContent = view.tool === 'board' || view.tool === 'rect' ? '' :
       $('ghost').checked ? '半透明对位预览 · 仅用于微调' :
       view.mode === 'diff' ? '亮绿色为合成图中发生变化的像素' :
       doc.round > 1 && !doc.candidate && !doc.stats.selected ? '已保留上轮效果，涂抹或框选下一处' :
@@ -172,7 +174,7 @@
   }
   function setMode(mode) {
     if (view.drag || (!doc.candidate && !['base','result'].includes(mode))) return
-    if (['board','smart'].includes(view.tool) && mode !== 'result') setTool('edit', false)
+    if (view.tool === 'board' && mode !== 'result') setTool('edit', false)
     view.mode = mode
     $('ghost').checked = false
     refreshView()
@@ -205,7 +207,8 @@
       outside ? '选区外出现变化，无法继续' : '请先选择修改区并生成或导入 AI 图'
     $('codex').disabled = smart.pending || !selected || !window.desktop
     $('boardGenerate').disabled = $('codex').disabled
-    $('codex').title = smart.pending ? '请先应用或取消智能选区' : !selected ? '先画出修改区，再用 AI 生成' :
+    $('clear').disabled = !smart.pending && !selected && !doc.protected
+    $('codex').title = smart.pending ? '正在识别物体，请稍候' : !selected ? '先画出修改区，再用 AI 生成' :
       window.desktop ? shortcuts.title('codex','用 Codex 或 API 局部重绘') : '请在叠像桌面版中使用 AI 生成'
     $('boardGenerate').title = $('codex').title
   }
@@ -228,25 +231,22 @@
     const percentage = n => n > 0 && n < edit.length * .0005 ? '<0.1%' : +(n / edit.length * 100).toFixed(1) + '%'
     $('area').textContent = percentage(stats.selected)
     $('protected').textContent = percentage(doc.protected)
-    $('clear').disabled = !stats.selected && !doc.protected
     refreshView()
   }
-  function masksChanged() {
+  function masksChanged(keepView = false) {
     modified()
     let count = 0
     for (const value of doc.protect) if (value) count++
     doc.protected = count
-    view.overlay = true
-    $('ghost').checked = false
-    view.mode = 'result'
+    if (!keepView) {
+      view.overlay = true
+      $('ghost').checked = false
+      view.mode = 'result'
+    }
     compose()
   }
   function command(name) {
     if (busy || view.drag) return
-    if (view.tool === 'smart' && smart.hasHistory) {
-      if (name === 'undo' || name === 'redo') return smart.step(name)
-      smart.reset()
-    }
     if (view.tool === 'board') {
       if (name !== 'all' && doc.board[name]()) {
         inkChanged()
@@ -255,9 +255,19 @@
       return
     }
     const history = doc.history
+    if (smart.pending && name === 'undo') return smart.cancelLast()
+    if (smart.pending && name === 'redo') return
     if (name === 'undo' || name === 'redo') {
-      if (history[name]()) masksChanged()
+      if (history[name]()) {
+        if (history.selection) {
+          $('smartExpand').value = history.selection.radius
+          slide($('smartExpand'))
+        }
+        smart.reset()
+        masksChanged()
+      }
     } else {
+      smart.reset()
       history.begin()
       if (name === 'all') history.fill()
       else history.clear('all')
@@ -327,7 +337,7 @@
     thumbnail('candidate')
   }
   function switchCandidate(next) {
-    if (view.tool === 'board' || view.tool === 'smart') setTool('edit', false)
+    if (view.tool === 'board') setTool('edit', false)
     const previous = snapshot()
     Object.assign(doc,next)
     doc.previous = previous
@@ -365,7 +375,7 @@
     $('backRound').hidden = !previousRound
   }
   function activate(next, restore = null) {
-    if (view.tool === 'smart') smart.reset(false)
+    smart.reset()
     doc = next
     const { width, height } = doc.base
     const keepPosition = !!restore || doc.round > 1
@@ -456,7 +466,7 @@
       if (target === 'base') {
         project({ base:original, candidate, baseName:files[0].name, candidateName:extra?.name })
       } else {
-        if (view.tool === 'board' || view.tool === 'smart') setTool('edit', false)
+        if (view.tool === 'board') setTool('edit', false)
         doc.candidate = candidate
         doc.candidateName = extra.name
         doc.generated = doc.previous = null
@@ -531,7 +541,7 @@
   ranges.forEach(input => {
     input.oninput = () => {
       slide(input)
-      if (input.id === 'smartExpand') return smart.preview()
+      if (input.id === 'smartExpand') return smart.adjust()
       if (input.id === 'size' || input.id === 'boardSize') return view.refreshCursor()
       modified()
       clearTimeout(paintTimer)
@@ -543,6 +553,7 @@
   $('guide').onclick = $('help').onclick = () => $('keys').showModal()
   document.querySelector('[data-close]').onclick = () => $('keys').close()
   all('[data-tool],[data-action]').forEach(b => b.onclick = () => setTool(b.dataset.tool || b.dataset.action))
+  all('[data-selection]').forEach(b => b.onclick = () => selectShape(b.dataset.selection))
   for (const color of ['#18191c','#ffffff','#ff644f','#ff983d','#ffcf4a','#8fdf53','#35ccb3','#40b9ff',
     '#776e67','#d4ab88','#af4434','#d75ba9','#a684ff','#435cea','#317c62','#245574']) {
     const chip = document.createElement('button')
@@ -601,7 +612,7 @@
     importFiles([...event.dataTransfer.files], dropTarget(event))
   }
 
-  const buttonAliases = {guide:'help', base:'open', boardPen:'edit', boardErase:'erase'}
+  const buttonAliases = {guide:'help', base:'open', boardPen:'edit', boardErase:'erase', rectSelect:'rect', lassoSelect:'smart'}
   const shortcutHints = all('button').map(button => {
     const {tool,view,action} = button.dataset
     const id = view ? 'view-' + view : tool || action || buttonAliases[button.id] || button.id
@@ -642,14 +653,8 @@
     if (busy || document.querySelector('dialog[open]') || e.isComposing || e.defaultPrevented) return
     if (e.key === 'Escape') {
       if (view.drag) view.cancel()
-      else if (view.tool === 'smart' && smart.pending) smart.reset()
-      else if (view.tool === 'smart') setTool('edit')
+      else if (smart.pending) smart.reset()
       else if (view.tool === 'board') setTool('edit')
-      return
-    }
-    if (view.tool === 'smart' && smart.pending && e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-      e.preventDefault()
-      smart.apply()
       return
     }
     if (view.drag || e.target.isContentEditable || e.target.matches?.('input:not([type=range],[type=checkbox],[type=color]),textarea,select')) return
@@ -657,12 +662,12 @@
     if (!id) return
     e.preventDefault()
     if (e.repeat && !['smaller','larger','plus','minus','undo','redo'].includes(id)) return
-    if (view.tool === 'smart' && id === 'overlay') return
     if (view.tool === 'board') {
       if (id === 'edit' || id === 'erase') return boardPen(id === 'erase')
       if (id === 'overlay') return
     }
-    if (tools.has(id)) setTool(id)
+    if (id === 'rect' || id === 'smart') selectShape(id === 'rect' ? 'rect' : 'lasso')
+    else if (tools.has(id)) setTool(id)
     else if (id.startsWith('view-')) buttons.find(b => b.dataset.view === id.slice(5)).click()
     else if (id === 'pan' || id === 'peek') {
       held.set(e.code || e.key,id)

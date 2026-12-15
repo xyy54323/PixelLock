@@ -15,6 +15,30 @@ function command(history, draw) {
   return history.commit();
 }
 
+test('smart corrections follow mask undo, redo and branching after manual edits', () => {
+  const {edit, history} = fixture();
+  const selection = {radius:1, bytes:4};
+  const box = {x:1,y:0,width:3,height:1};
+  history.begin();
+  history.applyMask(Uint8Array.of(255,255,255),box);
+  assert.ok(history.commit(selection));
+  assert.equal(history.selection,selection);
+  command(history,() => history.line('erase',1,0,1,0,1));
+  assert.equal(history.selection,undefined);
+  assert.equal(edit[1],0);
+  history.undo();
+  assert.equal(history.selection,selection);
+  assert.equal(edit[1],255);
+  history.undo();
+  assert.equal(history.selection,undefined);
+  history.redo();
+  assert.equal(history.selection,selection);
+  command(history,() => history.rect(4,0,6,2));
+  assert.equal(history.canRedo,false);
+  assert.equal(history.selection,undefined);
+  assert.equal(edit[1],255);
+});
+
 test('one brush drag is atomic across both layers, and erase clears both', () => {
   const { edit, protect, history } = fixture();
   assert.equal(history.canUndo, false);

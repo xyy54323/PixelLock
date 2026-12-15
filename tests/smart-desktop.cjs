@@ -8,8 +8,8 @@ const { _electron: electron } = require('playwright-core')
 const root = path.resolve(__dirname, '..')
 const output = path.join(root, 'test-output')
 
-// The preview and committed mask have different opacities. Compare membership
-// on the original pixel grid, also checking that the blue pixels never move.
+// Compare mask membership on the source pixel grid regardless of the zoom,
+// including all protected pixels and a digest for exact history checks.
 async function selection(page) {
   return page.locator('#mask').evaluate(async canvas => {
     const { width, height } = canvas
@@ -40,34 +40,41 @@ async function exercise(page,app) {
   const click = id => page.locator(id).click()
   const press = key => page.keyboard.press(key)
   const tool = () => page.getAttribute('nav [data-tool][aria-pressed=true]','data-tool')
-  const shot = name => page.screenshot({path:path.join(output,'smart-' + name + '.png')})
-  const detail = async name => {
-    const png = await app.evaluate(async ({BrowserWindow}) => {
+  // Electron's native compositor includes all the canvas layers and thumbnails.
+  const shot = async (name,clip) => {
+    const png = await app.evaluate(async ({BrowserWindow},clip) => {
       const view = BrowserWindow.getAllWindows()[0].webContents
-      const image = await view.capturePage({x:320,y:230,width:436,height:432})
+      const image = clip ? await view.capturePage(clip) : await view.capturePage()
       return image.toPNG().toString('base64')
-    })
-    await fs.writeFile(path.join(output,'smart-detail-' + name + '.png'),Buffer.from(png,'base64'))
+    },clip)
+    await fs.writeFile(path.join(output,'smart-' + name + '.png'),Buffer.from(png,'base64'))
   }
+  const detail = name => shot('detail-' + name,{x:320,y:230,width:436,height:432})
   const scale = async () => {
     const box = await page.locator('#image').boundingBox()
     return (x,y) => [box.x + box.width*x/1600, box.y + box.height*y/1000]
   }
-  const enterSmart = async () => {
-    if (await tool() !== 'smart') await click('[data-tool=smart]')
-    await page.locator('#smartPanel').waitFor()
-    assert.equal(await tool(),'smart')
+  const checkMode = async mode => {
+    assert.equal(await tool(),'rect')
+    assert.equal(await page.getAttribute('[data-selection][aria-pressed=true]','data-selection'),mode)
+    assert.ok(await page.isVisible('[data-selection='+mode+']'))
+    for (const view of ['base','candidate','result','split','diff']) {
+      assert.ok(await page.isVisible('[data-view='+view+']'))
+    }
+    assert.ok(await page.isVisible('#overlay'))
   }
-  const previewStats = async () => {
+  const committed = async () => {
     const status = page.locator('#smartStatus')
-    await page.locator('#smartStatus:is([data-state=ready],[data-state=error])').waitFor({timeout:60000})
+    // The user can switch to the brush before inference finishes.
+    await page.locator('#smartStatus:is([data-state=ready],[data-state=error])').waitFor({state:'attached',timeout:60000})
     assert.equal(await status.getAttribute('data-state'),'ready',await status.textContent())
-    assert.ok(await page.isEnabled('#smartApply'))
+    assert.ok(await page.isEnabled('#codex'),'a finished selection must be usable without Enter')
+    assert.notEqual(await page.textContent('#area'),'0%')
     assert.ok(await page.isVisible('#mask'))
     return selection(page)
   }
   const ready = async () => {
-    const stats = await previewStats()
+    const stats = await committed()
     assert.ok(stats.selected > 100 && stats.sail > 20,'selection should include the sail')
     assert.equal(stats.distant,0,'water and lighthouse outside the boat must remain unselected')
     return stats
@@ -75,11 +82,18 @@ async function exercise(page,app) {
 
   await page.locator('#changed:not(:empty)').waitFor()
   await page.setViewportSize({width:1312,height:820})
+  // Refresh the canvases at the capture size. Hidden Electron windows can
+  // otherwise leave the old thumbnails out of the compositor after resizing.
+  await click('#example')
+  await page.locator('body:not(.busy)').waitFor()
   await click('#clear')
+  await click('nav [data-tool=rect]')
+  for (const mode of ['rect','lasso','stroke']) assert.ok(await page.isVisible('[data-selection='+mode+']'))
+  assert.equal(await page.locator('[data-tool=smart],#smartModes,[data-merge],#smartApply,#smartCancel,#smartExit').count(),0)
+  await press('r')
+  await checkMode('rect')
   await press('w')
-  assert.equal(await tool(),'smart')
-  await enterSmart()
-  assert.equal(await page.locator('#smartModes,[data-merge]').count(),0)
+  await checkMode('lasso')
   const empty = await selection(page)
   assert.equal(empty.selected,0)
   assert.equal(await page.textContent('#area'),'0%')
@@ -100,14 +114,16 @@ async function exercise(page,app) {
   }
   const at = await focus(206,714,8)
   const point = () => page.mouse.click(...at(193,724))
-  const circle = async (locate,{far=false,capture=false}={}) => {
+  const circle = async (locate,{far=false,capture=false,open=false}={}) => {
     const [x,y,rx,ry] = far ? [540,645,28,32] : [206,714,50,56]
-    for (let i = 0; i <= 48; i++) {
+    for (let i = 0; i <= (open ? 36 : 48); i++) {
       const angle = Math.PI*2*i/48
       await page.mouse.move(...locate(x+rx*Math.cos(angle),y+ry*Math.sin(angle)))
       if (!i) await page.mouse.down()
     }
     assert.ok(await page.isVisible('#smartPath'))
+    assert.ok(await page.locator('#smartPath polygon').first().evaluate(line => line.points.length >= 3))
+    if (open) await shot('open-lasso')
     if (capture) {
       await shot('lasso')
       await detail('lasso')
@@ -116,54 +132,93 @@ async function exercise(page,app) {
     assert.ok(await page.isHidden('#smartPath'))
   }
 
-  // Cancel an in-flight request immediately. A second hand-drawn selection
-  // and its undo entry must survive completion of the previous inference.
+  // Switch while the very first inference is still running. The result must
+  // be added to the ordinary mask without switching the brush away.
   await point()
+  assert.equal(await page.getAttribute('#smartStatus','data-state'),'busy')
+  await click('nav [data-tool=edit]')
+  const single = await ready()
+  assert.equal(await tool(),'edit')
+  await page.fill('#size','8')
+  await page.mouse.click(...at(137,689))
+  const touched = await selection(page)
+  assert.ok(touched.selected > single.selected)
+  assert.equal(touched.sail,single.sail)
+  await press('Control+z')
+  assert.deepEqual(await selection(page),single,'undo the brush stroke without losing the smart selection')
+  await press('Control+z')
+  assert.deepEqual(await selection(page),empty)
+
+  // A rectangle and a model selection both live on the same undo stack.
   await press('r')
-  assert.equal(await tool(),'rect')
+  await checkMode('rect')
   await page.mouse.move(...at(129,681))
   await page.mouse.down()
   await page.mouse.move(...at(145,697))
   await page.mouse.up()
   const rectangle = await selection(page)
   assert.ok(rectangle.selected > 0 && !rectangle.sail)
-  await enterSmart()
+  await click('[data-selection=lasso]')
+  await checkMode('lasso')
   await point()
   const combined = await ready()
-  assert.ok(await page.isDisabled('#codex'))
-  await press('Escape')
+  assert.equal(combined.selected,rectangle.selected+single.selected,'preserve the hand-drawn rectangle')
+  await click('[data-selection=rect]')
+  await checkMode('rect')
+  assert.deepEqual(await selection(page),combined)
+  await click('#undo')
   assert.deepEqual(await selection(page),rectangle)
   await click('#undo')
   assert.deepEqual(await selection(page),empty)
 
-  await enterSmart()
+  // Stroke mode also supports a single click and a right-click correction.
+  await click('[data-selection=stroke]')
+  await checkMode('stroke')
   await point()
-  const single = await ready()
-  assert.equal(combined.selected,rectangle.selected+single.selected,'preserve the hand-drawn rectangle')
+  const clicked = await ready()
   await shot('point')
-  assert.equal(await page.textContent('#area'),'0%','preview must not commit edits')
-  // Correct a sliver of water between the hull and sail, then add the flag.
   await page.mouse.click(...at(184,744),{button:'right'})
   const refined = await ready()
-  assert.notDeepEqual(refined.hash,single.hash)
-  await page.mouse.click(...at(194,677))
-  await ready()
-  await click('#smartCancel')
+  assert.notDeepEqual(refined.hash,clicked.hash)
+  await press('Control+z')
+  assert.deepEqual(await selection(page),clicked)
+  await press('Control+z')
   assert.deepEqual(await selection(page),empty)
 
-  // An open brush stroke inside the sail must also produce a segmentation.
-  await enterSmart()
+  // Mark the foreground with a short stroke, then inspect the selection
+  // through the normal viewing modes and the overlay without applying it.
   await page.mouse.move(...at(185,734))
   await page.mouse.down()
   await page.mouse.move(...at(192,723),{steps:4})
   await page.mouse.move(...at(196,710),{steps:4})
+  assert.ok(await page.locator('#smartPath polyline').first().evaluate(line => line.points.length >= 3))
+  await shot('stroke-path')
   await page.mouse.up()
   const stroke = await ready()
+  await page.locator('#dimensions').hover()
+  await shot('stroke')
+  await click('#overlay')
+  assert.ok(await page.isHidden('#mask'))
+  await click('#overlay')
+  assert.ok(await page.isVisible('#mask'))
+  await click('[data-view=base]')
+  assert.ok(await page.isHidden('#mask'))
+  await click('[data-view=result]')
+  await checkMode('stroke')
+  assert.deepEqual(await selection(page),stroke)
   await click('nav [data-tool=hand]')
+  assert.deepEqual(await selection(page),stroke)
+  await click('#undo')
   assert.deepEqual(await selection(page),empty)
 
-  // A loose circle should capture the boat, not fill the entire ellipse.
-  await enterSmart()
+  // Leave a quarter of the lasso open. Release should close it automatically.
+  await press('w')
+  await checkMode('lasso')
+  await circle(at,{open:true})
+  assert.ok((await ready()).selected < 6500)
+  await click('#clear')
+  assert.deepEqual(await selection(page),empty)
+
   await circle(at,{capture:true})
   const automatic = await ready()
   assert.equal(await page.inputValue('#smartExpand'),'1')
@@ -195,37 +250,37 @@ async function exercise(page,app) {
   await page.fill('#smartExpand','6')
   const expanded = await ready()
   assert.ok(expanded.selected > boat.selected,'expansion should add a margin')
-  await click('#smartApply')
-  assert.equal(await tool(),'edit')
-  assert.deepEqual(await selection(page),expanded)
-  assert.notEqual(await page.textContent('#area'),'0%')
   await press('Control+z')
-  assert.deepEqual(await selection(page),empty)
+  assert.deepEqual(await selection(page),boat,'undo the expansion without removing the object')
   await press('Control+Shift+z')
   assert.deepEqual(await selection(page),expanded)
-  await click('#undo')
+  await click('#clear')
+  assert.deepEqual(await selection(page),empty)
 
   await click('nav [data-tool=protect]')
   await page.fill('#size','8')
   await page.mouse.click(...at(218,733))
   const protectedOnly = await selection(page)
   assert.ok(protectedOnly.blue.length > 0)
-  await enterSmart()
+  await press('w')
   await circle(at)
-  const preview = await ready()
-  assert.deepEqual(preview.blue,protectedOnly.blue)
-  await press('Enter')
-  assert.equal(await tool(),'edit')
-  assert.deepEqual(await selection(page),preview)
+  const protectedBoat = await ready()
+  assert.deepEqual(protectedBoat.blue,protectedOnly.blue)
+  await click('nav [data-tool=edit]')
+  assert.deepEqual(await selection(page),protectedBoat)
+  await page.mouse.click(...at(137,689))
+  assert.ok((await selection(page)).selected > protectedBoat.selected)
+  await click('#undo')
+  assert.deepEqual(await selection(page),protectedBoat)
   await click('#undo')
   assert.deepEqual(await selection(page),protectedOnly)
 
   await click('#clear')
-  await enterSmart()
+  await press('w')
   await page.fill('#smartExpand','1')
   const both = await focus(370,677,6)
   const checkBoth = async first => {
-    const second = await previewStats()
+    const second = await committed()
     assert.equal(second.selected-second.distant,first.selected,'the near boat must stay selected')
     assert.equal(second.sail,first.sail)
     assert.ok(second.farSail > 20,'select the distant boat too')
@@ -233,12 +288,11 @@ async function exercise(page,app) {
     return second
   }
 
-  // Selecting another object should work both before and after Enter.
+  // Successive lassos and a right-click correction are separate history entries.
   await circle(both)
   const first = await ready()
   await circle(both,{far:true})
   const pair = await checkBoth(first)
-  assert.equal(await page.textContent('#area'),'0%')
   // Exclude the small reflection just over the distant mast. Undoing this
   // correction must recover the pair, without dropping the earlier boat.
   await page.mouse.click(...both(530,618),{button:'right'})
@@ -247,53 +301,34 @@ async function exercise(page,app) {
   await page.locator('#dimensions').hover()
   await shot('multiple')
   await press('Control+z')
-  assert.deepEqual(await previewStats(),pair)
-  await press('Control+z')
-  assert.deepEqual(await previewStats(),first,'preview undo should keep the first boat')
-  await press('Control+Shift+z')
-  assert.deepEqual(await previewStats(),pair,'preview redo should restore both boats')
-  await press('Enter')
   assert.deepEqual(await selection(page),pair)
   await press('Control+z')
-  assert.deepEqual(await selection(page),empty)
+  assert.deepEqual(await selection(page),first,'undo should keep the first boat')
   await press('Control+Shift+z')
-  assert.deepEqual(await selection(page),pair)
+  assert.deepEqual(await selection(page),pair,'redo should restore both boats')
   await click('#undo')
-
-  await press('w')
-  await circle(both)
-  await ready()
-  await press('Enter')
+  await click('nav [data-tool=edit]')
   assert.deepEqual(await selection(page),first)
   await press('w')
   await circle(both,{far:true})
   assert.deepEqual(await checkBoth(first),pair)
-  await press('Escape')
-  assert.deepEqual(await selection(page),first)
-  await circle(both,{far:true})
-  await previewStats()
-  await press('Enter')
-  assert.deepEqual(await selection(page),pair)
-  await click('#undo')
-  assert.deepEqual(await selection(page),first)
-  await click('#undo')
+  await click('#clear')
   assert.deepEqual(await selection(page),empty)
 
   // Don't wait for the first inference. The second click must be queued.
   await press('w')
   await page.mouse.click(...both(193,724))
   await page.mouse.click(...both(533,651))
-  const pointPair = await previewStats()
+  const pointPair = await committed()
   assert.ok(pointPair.sail > 20 && pointPair.farSail > 20,'both fast clicks should survive')
   assert.equal(pointPair.tower,0)
-  await press('Escape')
+  await click('#clear')
   assert.deepEqual(await selection(page),empty)
 
   await click('#fit')
-  await enterSmart()
   await page.fill('#smartExpand','0')
   await page.mouse.click(...(await scale())(807,408))
-  const tower = await previewStats()
+  const tower = await committed()
   assert.ok(tower.tower > 500 && tower.selected > 10000,'select the lighthouse body')
   assert.equal(tower.sky,0,'distant sky must remain clear')
   assert.equal(tower.sail,0,'the boat must remain clear')
@@ -327,7 +362,7 @@ async function run() {
     assert.equal(path.resolve(directory),profile)
     await exercise(page,app)
     assert.deepEqual(errors,[])
-    console.log('Smart desktop checks passed: zoom, cancellation, multiple selections, expansion, protection and history.')
+    console.log('Selection checks passed: rectangle, lasso, stroke, automatic application, tool changes, expansion, protection and history.')
   } finally {
     await app?.close()
     assert.equal(path.dirname(profile),output)

@@ -62,6 +62,8 @@
 
     get canUndo() { return !this.#pending && this.#cursor > 0; }
     get canRedo() { return !this.#pending && this.#cursor < this.#history.length; }
+    // Optional selection metadata follows the same undo cursor as its pixels.
+    get selection() { return this.#history[this.#cursor-1]?.selection; }
 
     begin() {
       if (this.#pending) throw new Error('请先结束当前笔画。');
@@ -220,7 +222,7 @@
       this.#pending = null;
     }
 
-    commit() {
+    commit(selection) {
       if (!this.#pending) return false;
       const tiles = [];
       let size = 0;
@@ -235,7 +237,8 @@
       this.#pending = null;
       if (!tiles.length) return false;
       while (this.#history.length > this.#cursor) this.#bytes -= this.#history.pop().size;
-      this.#history.push({ tiles, size });
+      if (selection) size += selection.bytes;
+      this.#history.push({ tiles, size, selection });
       this.#bytes += size;
       while (this.#bytes > MAX_BYTES || this.#history.length > MAX_COMMANDS) {
         this.#bytes -= this.#history.shift().size;
