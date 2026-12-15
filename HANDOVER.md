@@ -2,6 +2,14 @@
 
 公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
 
+## 2026-12-15 · Windows 1.2.0 智能选择预览
+
+- 左侧「智能选择」默认绑定 `W`。旧设置若把 W 分配给别的命令，原绑定不变，可在设置里另选快捷键。点击、在物体上划线或粗圈都能开始识别。预览时左键补选、右键或 Alt 排除，重新粗圈更换目标。顶部切换新选区、添加或减去。Enter 应用，Esc 取消。应用后回到修改画笔，单次撤销即可还原。
+- 智能选择使用本轮原图。套索按外接框长边约 2.75 倍取上下文，并提供框和内部点。点选和划线使用全图。模型输入长边为 1024，最多 64 个正负标记。输出按原图尺寸恢复，过滤无提示的小块，依据原图亮度补选深色外沿。默认再向外扩 1 px，范围为 0 到 24 px。预览和写入使用同一蒙版，保留蓝色保护区，合成时不会在选区外补边。低对比度、细尖、倒影仍可能要手动补选。向内羽化过宽时，旧轮廓可能在合成时透出。
+- Windows x64 安装包内含 MobileSAM 编码器、SAM 解码器、ONNX Runtime 1.31.1 和许可声明。仅首次选择时启动 Electron 独立进程，在本机 CPU 推理，复用最近一张图的特征，空闲 120 秒后释放。处理中的请求最多保留一个待执行的修正，超时为 45 秒。取消、换工具或换图后丢弃旧结果。识别不调用图片生成接口，不上传图片。
+- 已运行 116 项单元测试、桌面与移动网页回归和真实模型测试。打包版另用离线渲染窗口、移除生成处理器复测。内置图粗圈前景帆船，默认选中 2,963 像素，船身和桅杆抽查的 644 个深色像素全部覆盖，帆下水面取样点未选中。扩边 0 和 6 px 分别为 2,611 和 4,654 像素。另测点选灯塔、缩放、左右修正、撤销重做、保护和过期请求。不同推理环境的选区可能略有差异。
+- 本地未签名安装包 `dist/PixelLock-Setup-1.2.0.exe` 的 SHA-256 为 `48a2ce4dd91e04036fb8546d2bd2a1da466a33348a12977e17c58ed62aba7303`。本次只做 Windows 预览，未发布新 GitHub Release，公开下载仍指向 v1.1.9，Android 仍为 1.1.8。
+
 ## 2026-12-14 · GitHub 正式版 v1.1.9
 
 - [v1.1.9 发布页](https://github.com/xyy54323/PixelLock/releases/tag/v1.1.9) 同时提供 Windows 1.1.9 和 Android 1.1.8。README 的下载按钮及安装表格使用同一个发布标签，附件文件名和按钮显示各自的实际版本。上一公开版本 v1.1.2 继续保留。
@@ -86,6 +94,8 @@
 | 目录或文件 | 职责 |
 | --- | --- |
 | `desktop/main.cjs`、`desktop/preload.cjs` | Electron 隔离窗口、本地资源、IPC、退出保护与导出 |
+| `desktop/segment.cjs`、`smart/worker.cjs` | 输入校验、任务调度、CPU 推理、候选蒙版评分与散点过滤 |
+| `js/smart-mask.js`、`js/smart-selection.js` | 手势分类、选区修正、轮廓补全、扩边和智能选择预览 |
 | `desktop/api.cjs`、`desktop/api-settings.cjs` | 兼容接口、模型查询、错误过滤和本机加密配置 |
 | `desktop/codex.cjs`、`desktop/codex-process.cjs` | Windows 上可选的本机 Codex 连接、临时输入、进度与取消 |
 | `index.html`、`style.css`、`js/editor.js`、`js/viewport.js` | 桌面编辑器、候选图、画布交互与轮次管理 |
@@ -117,13 +127,17 @@
 
 ```powershell
 npm ci
+npm run models
 npm start
 npm test
 npm run test:desktop
+npm run test:smart
 npm run test:mobile
 ```
 
 如果 Electron 运行文件缺失，可运行 `node node_modules/electron/install.js`。移动端测试使用 Playwright，支持通过 `PIXELLOCK_CHROMIUM` 指定浏览器可执行文件。默认查找本机 Playwright Chromium 和 Microsoft Edge。设置 `PIXELLOCK_ASSETS` 时可以用 APK 解压后的 assets 目录验证实际打包资源。模拟器测试不能代替原生文件选择器、密钥库和系统网络的真机验证。
+
+`npm run models` 通过系统 curl 从 [Acly/MobileSAM 固定版本](https://huggingface.co/Acly/MobileSAM/tree/0d3b403339b4674a82493d5e97964dd78089ddc8) 下载缺失的两个模型到 `smart/models/`。文件不进 Git。启动开发版、运行智能选择测试和打包前均自动检查。下载后和加载时均校验 `smart/models.cjs` 中的 SHA-256。离线构建可预先放入相同文件。更换权重或推理库须同步核对 `third_party/smart/` 的来源和许可。安装版从 `resources/smart/` 加载，许可位于该目录下的 `licenses/`。
 
 ### Windows 安装包
 

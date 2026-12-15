@@ -5,7 +5,13 @@
   const identity = () => ({ dx:0, dy:0, scale:1, angle:0 })
   const number = n => n.toLocaleString('zh-CN')
   const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))
-  const view = new Viewport({ changed: masksChanged, inkChanged })
+  const view = new Viewport({ changed: masksChanged, inkChanged,
+    smartGesture:(points,keys) => smart.gesture(points,keys) })
+  const smart = new SmartSelection(view, changed => {
+    setTool('edit')
+    if (changed) masksChanged()
+    else notify('选区没有变化')
+  }, () => setTool('edit'), () => { if (doc?.stats) grade(doc.stats) })
   const brushes = new BrushPicker(() => boardPen(false))
   const generation = new Generation(installGenerated, notify)
   const shortcuts = generation.settings.shortcuts
@@ -126,17 +132,25 @@
   }
   function setTool(tool, show = true) {
     if (view.drag) return
+    const leavingSmart = view.tool === 'smart' && tool !== 'smart'
     const leavingBoard = view.tool === 'board' && tool !== 'board'
     if (tool === 'board') {
-      if (show && !doc.stats.selected) return notify('请先用「修改」或「框选」选出要画的区域')
+      if (show && smart.pending) return notify('请先应用或取消智能选区')
+      if (show && !doc.stats.selected) return notify('请先选出要画的区域')
       doc.board ??= new SketchBoard(doc)
       boardPen(false)
     }
+    if (leavingSmart) smart.reset(false)
+    if (tool === 'smart' && view.tool !== 'smart') {
+      smart.setMode('replace')
+      smart.reset(false)
+    }
     view.tool = tool
+    document.body.classList.toggle('smartSelecting', tool === 'smart')
     document.body.classList.toggle('drawingBoard', tool === 'board')
     all('button[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool))
     updateHistory()
-    if (show && (tool !== 'hand' || leavingBoard)) {
+    if (show && (tool !== 'hand' || leavingBoard || leavingSmart)) {
       view.overlay = true
       setMode('result')
     } else view.refreshCursor()
@@ -147,7 +161,7 @@
       b.setAttribute('aria-pressed', b.dataset.view === view.mode)
     })
     const hint = $('hint')
-    hint.textContent = view.tool === 'board' ? '' :
+    hint.textContent = view.tool === 'board' || view.tool === 'smart' ? '' :
       $('ghost').checked ? '半透明对位预览 · 仅用于微调' :
       view.mode === 'diff' ? '亮绿色为合成图中发生变化的像素' :
       doc.round > 1 && !doc.candidate && !doc.stats.selected ? '已保留上轮效果，涂抹或框选下一处' :
@@ -159,7 +173,7 @@
   }
   function setMode(mode) {
     if (view.drag || (!doc.candidate && !['base','result'].includes(mode))) return
-    if (view.tool === 'board' && mode !== 'result') setTool('edit', false)
+    if (['board','smart'].includes(view.tool) && mode !== 'result') setTool('edit', false)
     view.mode = mode
     $('ghost').checked = false
     refreshView()
@@ -186,13 +200,13 @@
     $('changed').textContent = number(changed) + ' 像素'
     $('verifyStatus').textContent = outside ? '异常' : !doc.candidate ? '待生成' : selected ? '通过' : '待选择'
     document.querySelector('.verify').classList.toggle('failed', !!outside)
-    $('export').disabled = !canExport(stats)
-    $('continueEdit').disabled = !canContinue(stats)
+    $('export').disabled = smart.pending || !canExport(stats)
+    $('continueEdit').disabled = smart.pending || !canContinue(stats)
     $('continueEdit').title = canContinue(stats) ? shortcuts.title('continueEdit','用合成图开始下一轮，清空选区和保护区') :
       outside ? '选区外出现变化，无法继续' : '请先选择修改区并生成或导入 AI 图'
-    $('codex').disabled = !selected || !window.desktop
+    $('codex').disabled = smart.pending || !selected || !window.desktop
     $('boardGenerate').disabled = $('codex').disabled
-    $('codex').title = !selected ? '先画出修改区，再用 AI 生成' :
+    $('codex').title = smart.pending ? '请先应用或取消智能选区' : !selected ? '先画出修改区，再用 AI 生成' :
       window.desktop ? shortcuts.title('codex','用 Codex 或 API 局部重绘') : '请在叠像桌面版中使用 AI 生成'
     $('boardGenerate').title = $('codex').title
   }
@@ -230,6 +244,10 @@
   }
   function command(name) {
     if (busy || view.drag) return
+    if (view.tool === 'smart' && smart.pending) {
+      smart.reset()
+      if (name === 'undo' || name === 'redo') return
+    }
     if (view.tool === 'board') {
       if (name !== 'all' && doc.board[name]()) {
         inkChanged()
@@ -310,7 +328,7 @@
     thumbnail('candidate')
   }
   function switchCandidate(next) {
-    if (view.tool === 'board') setTool('edit', false)
+    if (view.tool === 'board' || view.tool === 'smart') setTool('edit', false)
     const previous = snapshot()
     Object.assign(doc,next)
     doc.previous = previous
@@ -348,6 +366,7 @@
     $('backRound').hidden = !previousRound
   }
   function activate(next, restore = null) {
+    if (view.tool === 'smart') smart.reset(false)
     doc = next
     const { width, height } = doc.base
     const keepPosition = !!restore || doc.round > 1
@@ -438,7 +457,7 @@
       if (target === 'base') {
         project({ base:original, candidate, baseName:files[0].name, candidateName:extra?.name })
       } else {
-        if (view.tool === 'board') setTool('edit', false)
+        if (view.tool === 'board' || view.tool === 'smart') setTool('edit', false)
         doc.candidate = candidate
         doc.candidateName = extra.name
         doc.generated = doc.previous = null
@@ -513,6 +532,7 @@
   ranges.forEach(input => {
     input.oninput = () => {
       slide(input)
+      if (input.id === 'smartExpand') return smart.preview()
       if (input.id === 'size' || input.id === 'boardSize') return view.refreshCursor()
       modified()
       clearTimeout(paintTimer)
@@ -623,7 +643,14 @@
     if (busy || document.querySelector('dialog[open]') || e.isComposing || e.defaultPrevented) return
     if (e.key === 'Escape') {
       if (view.drag) view.cancel()
+      else if (view.tool === 'smart' && smart.pending) smart.reset()
+      else if (view.tool === 'smart') setTool('edit')
       else if (view.tool === 'board') setTool('edit')
+      return
+    }
+    if (view.tool === 'smart' && smart.pending && e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      e.preventDefault()
+      smart.apply()
       return
     }
     if (view.drag || e.target.isContentEditable || e.target.matches?.('input:not([type=range],[type=checkbox],[type=color]),textarea,select')) return
@@ -631,6 +658,7 @@
     if (!id) return
     e.preventDefault()
     if (e.repeat && !['smaller','larger','plus','minus','undo','redo'].includes(id)) return
+    if (view.tool === 'smart' && id === 'overlay') return
     if (view.tool === 'board') {
       if (id === 'edit' || id === 'erase') return boardPen(id === 'erase')
       if (id === 'overlay') return

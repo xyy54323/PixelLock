@@ -1,0 +1,50 @@
+PixelLock smart selection
+Third-party models and inference runtime
+
+ONNX exports
+
+The Windows build uses two unmodified ONNX exports published by Acly.
+The build script verifies the model files in smart/models against the
+SHA-256 values from the following source revision. The installed application
+loads them from resources/smart/models.
+
+Source revision 0d3b403339b4674a82493d5e97964dd78089ddc8
+
+mobile_sam_image_encoder.onnx
+580f5fb648ea1062c0aabc26217aed56921985f03f0cbbd852bba81d760cc749
+https://huggingface.co/Acly/MobileSAM/resolve/0d3b403339b4674a82493d5e97964dd78089ddc8/mobile_sam_image_encoder.onnx
+
+sam_mask_decoder_multi.onnx
+8976b90a87ba50a6a72217a5ff994f7d25ce16f2229fcc1ed259e1294c622ffe
+https://huggingface.co/Acly/MobileSAM/resolve/0d3b403339b4674a82493d5e97964dd78089ddc8/sam_mask_decoder_multi.onnx
+
+Acly's model card specifies MIT for the ONNX exports. The repository gives
+the license identifier only. LICENSE-Acly-MIT.txt contains the standard MIT
+terms with credit to the exporter.
+https://huggingface.co/Acly/MobileSAM/blob/0d3b403339b4674a82493d5e97964dd78089ddc8/README.md
+
+Underlying models
+
+MobileSAM by Chaoning Zhang and collaborators. The encoder uses weights
+from MobileSAM. Acly credits the following checkpoint source.
+https://huggingface.co/dhkim2810/MobileSAM
+https://github.com/ChaoningZhang/MobileSAM
+
+Segment Anything (SAM) by Meta AI, Alexander Kirillov and collaborators.
+The SAM mask decoder returns four candidates.
+https://github.com/facebookresearch/segment-anything
+
+Both upstream projects provide the same Apache License, Version 2.0.
+LICENSE-Apache-2.0.txt is an unmodified copy of the license at both URLs.
+https://github.com/ChaoningZhang/MobileSAM/blob/f706ad9c4eb7f219c00d9050e46328518ffb65d2/LICENSE
+https://github.com/facebookresearch/segment-anything/blob/dca509fe793f601edb92606367a655c15ac00fdf/LICENSE
+
+ONNX Runtime
+
+Microsoft Corporation. ONNX Runtime 1.31.1, onnxruntime-node 1.31.1 and
+onnxruntime-common 1.31.1 are distributed under the MIT License.
+LICENSE-ONNX-Runtime.txt and ONNX-Runtime-ThirdPartyNotices.txt reproduce
+the license and third-party notices from the v1.31.1 source release.
+https://github.com/microsoft/onnxruntime/tree/v1.31.1
+https://github.com/microsoft/onnxruntime/blob/6af1a932e2286d5c58166085d24c68783033edee/LICENSE
+https://github.com/microsoft/onnxruntime/blob/6af1a932e2286d5c58166085d24c68783033edee/ThirdPartyNotices.txt

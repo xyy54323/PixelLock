@@ -5,7 +5,7 @@ class Shortcuts {
     ['工具', [
       ['edit','修改画笔 / 画板画笔','B'], ['protect','保护画笔','P'],
       ['erase','擦除 / 画板橡皮','E'], ['rect','框选','R'],
-      ['board','画板','D'], ['hand','抓手','H'],
+      ['smart','智能选择','W'], ['board','画板','D'], ['hand','抓手','H'],
       ['smaller','减小画笔','['], ['larger','增大画笔',']']
     ]],
     ['编辑', [
@@ -70,6 +70,8 @@ class Shortcuts {
         if (saved[id] !== '' && !Shortcuts.valid(saved[id])) return
         keys.set(id,saved[id])
       }
+      // Older profiles may already have assigned W to another command.
+      if (!Object.hasOwn(saved,'smart') && Object.values(saved).includes(keys.get('smart'))) keys.set('smart','')
       const used = [...keys.values()].filter(Boolean)
       if (new Set(used).size === used.length) this.keys = keys
     } catch { /* Inaccessible or malformed preferences leave the defaults intact. */ }

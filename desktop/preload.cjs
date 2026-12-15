@@ -6,6 +6,7 @@ window.addEventListener('click', event => {
 },true)
 contextBridge.exposeInMainWorld('desktop', {
   modified: value => ipcRenderer.send('editor:modified', value === true),
+  segment: ({rgba,width,height,points,box}) => ipcRenderer.invoke('smart:segment',{rgba,width,height,points,box}),
   codexStatus: () => ipcRenderer.invoke('codex:status'),
   readApi: () => ipcRenderer.invoke('api:read'),
   revealApiKey: ({baseUrl,model}) => {

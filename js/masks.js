@@ -165,6 +165,40 @@
       for (let y = top; y < bottom; y++) this.#span(0, y, left, right, 255);
     }
 
+    // Apply a binary crop as one undoable edit. A subtract operation must
+    // leave the protection layer and the original edit underneath it intact.
+    applyMask(mask, box, mode = 'add') {
+      this.#check();
+      const { x, y, width, height } = box || {};
+      if (!['add', 'subtract', 'replace'].includes(mode)) throw new RangeError('未知的选区操作。');
+      if (![x, y, width, height].every(Number.isInteger) || x < 0 || y < 0 || width < 1 || height < 1
+          || x + width > this.#width || y + height > this.#height
+          || !(mask instanceof Uint8Array || mask instanceof Uint8ClampedArray)
+          || mask.length !== width * height) throw new RangeError('智能选区与图像范围不匹配。');
+      for (let i = 0; i < mask.length; i++) {
+        if (mask[i] !== 0 && mask[i] !== 255) throw new RangeError('智能选区必须为黑白蒙版。');
+      }
+      const [edit, protect] = this.#layers;
+      if (mask.buffer === edit.buffer) mask = new Uint8Array(mask);
+      const replace = mode === 'replace', ink = mode === 'subtract' ? 0 : 255;
+      const left = replace ? 0 : x, right = replace ? this.#width : x + width;
+      const bottom = replace ? this.#height : y + height;
+      for (let row = replace ? 0 : y; row < bottom; row++) {
+        const offset = row * this.#width, src = (row - y) * width - x;
+        const inRow = row >= y && row < y + height;
+        let last = -1, start = left;
+        for (let col = left; col < right; col++) {
+          const hit = inRow && col >= x && col < x + width && mask[src + col];
+          const value = protect[offset + col] ? -1 : hit ? ink : replace ? 0 : -1;
+          if (value === last) continue;
+          if (last !== -1) this.#span(0, row, start, col, last);
+          last = value;
+          start = col;
+        }
+        if (last !== -1) this.#span(0, row, start, right, last);
+      }
+    }
+
     clear(mode) {
       this.#check();
       if (!['edit', 'protect', 'all'].includes(mode)) throw new RangeError('未知的蒙版类型。');

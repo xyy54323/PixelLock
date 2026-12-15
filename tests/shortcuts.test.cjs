@@ -27,6 +27,18 @@ test('normalizes modifier chords and ignores lone modifiers and IME input', () =
   assert.equal(Shortcuts.chord(key('r', {keyCode:229})), '')
 })
 
+test('upgrading keeps an older custom W binding and leaves smart selection assignable', () => {
+  const profile = storage()
+  profile.setItem(Shortcuts.storageKey, JSON.stringify({edit:'W', protect:'A'}))
+  const shortcuts = new Shortcuts(profile)
+  assert.equal(shortcuts.action(key('w')), 'edit')
+  assert.equal(shortcuts.action(key('a')), 'protect')
+  assert.equal(shortcuts.get('smart'), '')
+  assert.equal(shortcuts.bind('smart', 'Shift+W').ok, true)
+  assert.equal(new Shortcuts(profile).action(key('w', {shiftKey:true})), 'smart')
+  assert.equal(new Shortcuts(storage()).action(key('w')), 'smart')
+})
+
 test('custom bindings, unbinding and reset survive reloading the same profile', () => {
   const profile = storage()
   const first = new Shortcuts(profile)

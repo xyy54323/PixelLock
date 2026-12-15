@@ -10,6 +10,8 @@ class Viewport {
     this.footprint = document.querySelector('#footprint').getContext('2d')
     this.split = document.querySelector('#split')
     this.rect = document.querySelector('#previewRect')
+    this.smartPath = document.querySelector('#smartPath')
+    this.smartPreview = null
     this.cursor = document.querySelector('#cursor')
     this.brush = document.querySelector('#size')
     this.boardSize = document.querySelector('#boardSize')
@@ -24,8 +26,10 @@ class Viewport {
     this.stage.onpointerdown = event => this.begin(event)
     this.stage.onpointermove = event => this.move(event)
     this.stage.onpointerup = event => this.end(event)
-    this.stage.onpointercancel = () => this.cancel()
-    this.stage.onlostpointercapture = () => this.cancel()
+    this.stage.onpointercancel = this.stage.onlostpointercapture = e => {
+      if (this.drag?.id === e.pointerId) this.cancel()
+    }
+    this.stage.oncontextmenu = e => { if (this.tool === 'smart') e.preventDefault() }
     this.stage.onpointerleave = () => this.leave()
     this.stage.addEventListener('wheel', e => {
       e.preventDefault()
@@ -37,6 +41,8 @@ class Viewport {
   }
   load(doc, keepPosition = false) {
     const sameSize = doc.base.width === this.w && doc.base.height === this.h
+    if (this.drag?.type === 'smart') this.cancel()
+    this.smartPreview = null
     this.doc = doc
     this.w = doc.base.width
     this.h = doc.base.height
@@ -99,6 +105,7 @@ class Viewport {
   tint(x = 0, y = 0, right = this.w, bottom = this.h) {
     const { edit, protect } = this.doc
     const board = this.tool === 'board' && this.doc.board
+    const preview = this.tool === 'smart' && this.smartPreview
     x = Math.max(0, Math.floor(x))
     y = Math.max(0, Math.floor(y))
     const width = Math.min(this.w, Math.ceil(right)) - x
@@ -108,6 +115,22 @@ class Viewport {
     const pixels = new Uint32Array(part.data.buffer)
     for (let j = 0; j < height; j++) {
       let src = (y + j) * this.w + x
+      if (preview) {
+        // Preview a local segmentation without modifying either history layer.
+        const { box, mask, mode } = preview
+        const row = y + j - box.y
+        const inside = row >= 0 && row < box.height
+        for (let i = 0; i < width; i++, src++) {
+          const col = x + i - box.x
+          const hit = inside && col >= 0 && col < box.width && mask[row * box.width + col]
+          const selected = hit ? mode !== 'subtract' : mode !== 'replace' && edit[src]
+          const p = row * box.width + col
+          const edge = selected && hit && (!col || !row || col === box.width-1 || row === box.height-1 ||
+            !mask[p-1] || !mask[p+1] || !mask[p-box.width] || !mask[p+box.width])
+          pixels[j * width + i] = protect[src] ? 0xbafccb73 : !selected ? 0 : edge ? 0xc870f5c2 : 0x8c70f5c2
+        }
+        continue
+      }
       for (let i = j * width, end = i + width; i < end; i++, src++) {
         if (board) {
           // Dim locked areas, including holes in the selection. Never mix these
@@ -154,7 +177,8 @@ class Viewport {
       this.screen.putImageData(d.base, 0, 0, 0, 0, Math.round(this.w * this.division), this.h)
       document.querySelector('#splitLine').style.left = this.division * 100 + '%'
     } else {
-      const source = this.tool === 'board' ? d.base : mode === 'diff' ? this.difference() : d[mode]
+      const useBase = this.tool === 'board' || (this.tool === 'smart' && mode === 'result')
+      const source = useBase ? d.base : mode === 'diff' ? this.difference() : d[mode]
       this.screen.putImageData(source, 0, 0)
     }
     if (!this.mask.canvas.hidden) this.tint()
@@ -216,7 +240,7 @@ class Viewport {
     const pt = this.point(pos)
     const type = this.drag?.type || this.action(pt)
     this.stage.style.cursor = type === 'pan' ? (this.drag ? 'grabbing' : 'grab') :
-      type === 'split' ? 'ew-resize' : type === 'rect' ? 'crosshair' : 'none'
+      type === 'split' ? 'ew-resize' : type === 'rect' || type === 'smart' ? 'crosshair' : 'none'
     const brush = ['edit','protect','erase','board'].includes(type) && this.hit(pt)
     this.cursor.hidden = !brush
     this.footprint.canvas.hidden = !brush || !!this.drag
@@ -235,13 +259,21 @@ class Viewport {
     if (!this.drag) this.preview(pt, size, type)
   }
   begin(e) {
-    if (this.drag || e.button > 1) return
+    if (this.drag) return
     const pos = this.local(e), pt = this.point(pos)
     const type = e.button === 1 ? 'pan' : this.action(pt)
+    if (e.button > 1 && !(type === 'smart' && e.button === 2)) return
     const drawing = !['split', 'pan'].includes(type)
     this.stage.setPointerCapture(e.pointerId)
     this.drag = { id:e.pointerId, type, pos, start:pt, last:pt, x:this.x, y:this.y, drawing }
-    if (type === 'board') {
+    if (type === 'smart') {
+      this.drag.points = []
+      this.drag.alt = e.button === 2 || e.altKey
+      this.drag.shift = e.shiftKey
+      this.smartPath.setAttribute('viewBox', '0 0 ' + this.w + ' ' + this.h)
+      for (const line of this.smartPath.children) line.points.clear()
+      this.smartPath.removeAttribute('hidden')
+    } else if (type === 'board') {
       this.doc.board.begin()
       this.drag.ink = this.erasingInk ? null : this.boardColor.value
       this.drag.brushType = this.brushType
@@ -255,6 +287,20 @@ class Viewport {
       }
     }
     this.move(e)
+  }
+  traceSmart(points, pt) {
+    // Sample in screen pixels while preserving the original image coordinates.
+    const x = Math.min(this.w - .001, Math.max(0, pt.x))
+    const y = Math.min(this.h - .001, Math.max(0, pt.y))
+    const last = points.at(-1)
+    if (last && Math.hypot(last.x - x, last.y - y) * this.z < 1) return
+    points.push({ x, y })
+    for (const line of this.smartPath.children) {
+      const point = this.smartPath.createSVGPoint()
+      point.x = x
+      point.y = y
+      line.points.appendItem(point)
+    }
   }
   move(e) {
     const d = this.drag
@@ -271,6 +317,8 @@ class Viewport {
     } else if (type === 'split') {
       this.division = Math.max(0, Math.min(1, pt.x / this.w))
       this.paint()
+    } else if (type === 'smart') {
+      this.traceSmart(d.points, pt)
     } else if (type === 'rect') {
       const x = Math.max(0, Math.min(this.w, pt.x)), y = Math.max(0, Math.min(this.h, pt.y))
       this.rect.hidden = false
@@ -294,6 +342,12 @@ class Viewport {
     this.move(e)
     this.drag = null
     this.rect.hidden = true
+    if (d.type === 'smart') {
+      this.smartPath.setAttribute('hidden', '')
+      this.refreshCursor()
+      this.callbacks.smartGesture(d.points, { alt:d.alt || e.altKey, shift:d.shift || e.shiftKey, zoom:this.z })
+      return
+    }
     if (d.type === 'rect') this.doc.history.rect(d.start.x, d.start.y, d.last.x, d.last.y)
     if (d.type === 'board') {
       if (this.doc.board.commit()) this.callbacks.inkChanged()
@@ -306,7 +360,8 @@ class Viewport {
   }
   cancel() {
     if (!this.drag) return
-    if (this.drag.type === 'board') this.doc.board.cancel()
+    if (this.drag.type === 'smart') this.smartPath.setAttribute('hidden', '')
+    else if (this.drag.type === 'board') this.doc.board.cancel()
     else if (this.drag.drawing) this.doc.history.cancel()
     this.drag = null
     this.rect.hidden = true

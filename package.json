@@ -1,7 +1,7 @@
 {
   "name": "pixellock",
   "productName": "叠像",
-  "version": "1.1.9",
+  "version": "1.2.0",
   "description": "原图保护与局部合成桌面编辑器",
   "author": "PixelLock",
   "license": "MIT",
@@ -12,6 +12,12 @@
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
+    "models": "node scripts/prepare-models.cjs",
+    "prestart": "npm run models",
+    "prebuild": "npm run models",
+    "prepack": "npm run models",
+    "pretest:smart": "npm run models",
+    "test:smart": "node tests/smart-desktop.cjs",
     "start": "electron .",
     "test": "node --test tests/*.test.cjs",
     "test:desktop": "node tests/desktop.cjs && node tests/codex-desktop.cjs && node tests/api-desktop.cjs && node tests/settings-desktop.cjs",
@@ -22,12 +28,34 @@
   "devDependencies": {
     "electron": "45.7.0",
     "electron-builder": "26.18.0",
+    "onnxruntime-node": "1.31.1",
     "playwright-core": "1.60.0"
   },
   "build": {
     "appId": "local.pixellock.editor",
     "executableName": "PixelLock",
     "asar": true,
+    "extraResources": [
+      {
+        "from": "smart",
+        "to": "smart",
+        "filter": ["*.cjs", "models/*.onnx"]
+      },
+      {
+        "from": "third_party/smart",
+        "to": "smart/licenses"
+      },
+      {
+        "from": "node_modules/onnxruntime-node",
+        "to": "smart/node_modules/onnxruntime-node",
+        "filter": ["package.json", "dist/*.js", "bin/napi-v6/win32/x64/*"]
+      },
+      {
+        "from": "node_modules/onnxruntime-common",
+        "to": "smart/node_modules/onnxruntime-common",
+        "filter": ["package.json", "dist/cjs/**/*.js", "dist/cjs/package.json"]
+      }
+    ],
     "extraFiles": [
       {
         "from": "LICENSE",

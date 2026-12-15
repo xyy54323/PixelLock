@@ -6,6 +6,7 @@ const path = require('node:path')
 const { runCodex } = require('./codex.cjs')
 const { runApi } = require('./api.cjs')
 const { createApiSettings } = require('./api-settings.cjs')
+const { createSegmenter } = require('./segment.cjs')
 
 // Keep cache and preferences on the installation drive, outside the
 // executable folder so replacing the application cannot erase them.
@@ -57,6 +58,12 @@ function trusted(event) {
 ipcMain.on('editor:modified', (event, modified) => {
   if (trusted(event)) dirty = modified === true
 })
+const segmenter = createSegmenter(app.isPackaged ? process.resourcesPath : root)
+ipcMain.handle('smart:segment', (event, input) => {
+  if (!trusted(event)) return {ok:false,error:'无法识别当前窗口。'}
+  return segmenter.run(input)
+})
+app.on('before-quit', () => segmenter.stop())
 ipcMain.handle('codex:status', async event => {
   if (!trusted(event)) return {ok:false,error:'无法识别当前窗口。'}
   return runCodex({ directory:path.join(app.getPath('userData'),'codex') })
@@ -158,7 +165,7 @@ function openWindow() {
     if (choice !== 1) event.preventDefault()
     else activeJob?.abort()
   })
-  win.on('closed', () => { activeJob?.abort(); windowRef = null })
+  win.on('closed', () => { activeJob?.abort(); segmenter.stop(); windowRef = null })
   win.webContents.on('render-process-gone', () => activeJob?.abort())
   win.loadURL(home)
 }

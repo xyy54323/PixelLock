@@ -60,7 +60,25 @@ main {position:relative;display:grid;grid-template-rows:62px minmax(0,1fr) 48px;
 .toolbar {z-index:1}
 .toolbar :is(#overlay,#boardDone), footer>*:last-child {justify-self:end}
 body:not(.drawingBoard) :is(#boardPanel,#boardTools,#boardDone),
-.drawingBoard :is(.toolbar .switch:not(#boardTools),#overlay,aside section:not(#boardPanel,.verify)) {display:none}
+.drawingBoard :is(.toolbar .switch:not(#boardTools),#overlay,aside section:not(#boardPanel,.verify)),
+body:not(.smartSelecting) :is(#smartPanel,#smartModes,#smartExit),
+.smartSelecting :is(.toolbar .switch:not(#smartModes),#overlay,aside section:not(#smartPanel)) {display:none}
+#smartPath {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none}
+#smartPath polyline {stroke:#0a1419;stroke-width:3px;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+#smartPath polyline+polyline {stroke:#edffd5;stroke-width:1.6px;stroke-dasharray:5 5}
+#smartExit {justify-self:end}
+#smartModes button[aria-pressed=true] {color:var(--accent);background:#c2f57014}
+#smartPanel .heading span {display:flex;align-items:center;gap:5px;color:var(--muted);font-size:12px}
+#smartPanel .heading svg {width:14px;height:14px}
+#smartPanel p {min-height:44px;font-size:13px;line-height:1.7;color:#d8dce3;margin:12px 0 18px}
+#smartStatus[data-state=busy],#smartStatus[data-state=ready] {color:var(--accent)}
+#smartStatus[data-state=error] {color:#ffb697}
+#smartPanel .pair {margin-top:18px}
+#smartPanel .primary {flex:2}
+.smartTips {margin-top:20px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;line-height:1.7;color:#a6acb6}
+.smartTips div+div {margin-top:9px}
+@media(max-height:730px) {nav {gap:4px;padding:10px 0} nav button {min-height:49px}}
+nav [data-tool=smart] {font-size:12px;padding:0;width:56px}
 #boardTool {position:relative}
 #boardTool.hasInk::after {content:"";position:absolute;right:7px;top:7px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
 #boardDone {border-color:#c2f57045;color:var(--accent)}

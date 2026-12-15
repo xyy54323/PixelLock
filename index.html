@@ -8,6 +8,8 @@
   <script defer src="js/icons.js"></script>
   <script defer src="js/blend-help.js"></script>
   <script defer src="js/masks.js"></script>
+  <script defer src="js/smart-mask.js"></script>
+  <script defer src="js/smart-selection.js"></script>
   <script defer src="js/composite.js"></script>
   <script defer src="js/png.js"></script>
   <script defer src="js/demo.js"></script>
@@ -39,6 +41,7 @@
     <button data-tool="protect" data-icon="shield" title="保护画笔">保护</button>
     <button data-tool="erase" data-icon="erase" title="擦除两种蒙版">擦除</button>
     <button data-tool="rect" data-icon="rect" title="矩形选区">框选</button>
+    <button data-tool="smart" data-icon="lasso" title="智能选择">智能选择</button>
     <i></i>
     <button data-tool="board" id="boardTool" data-icon="pencil" title="在修改区内画彩色草稿">画板</button>
     <button data-tool="hand" data-icon="hand" title="平移">抓手</button>
@@ -60,6 +63,12 @@
         <button data-view="diff" title="高亮合成图中实际改变的像素">差异</button>
       </div>
       <button id="overlay" class="subtle" data-icon="eye" title="显示或隐藏蒙版" aria-pressed="false">蒙版<kbd aria-hidden="true"></kbd></button>
+      <div id="smartModes" class="switch" role="group" aria-label="与已有选区合并">
+        <button data-merge="replace" aria-pressed="true">新选区</button>
+        <button data-merge="add" aria-pressed="false" title="保留已有选区，加入识别结果">添加</button>
+        <button data-merge="subtract" aria-pressed="false" title="从已有选区中移除识别结果">减去</button>
+      </div>
+      <button id="smartExit" class="subtle" title="退出智能选择">退出</button>
       <div class="switch" id="boardTools" role="group" aria-label="草稿工具">
         <button id="boardPen" data-icon="pencil" aria-pressed="true" title="选择画笔" aria-haspopup="menu" aria-controls="brushTypes" aria-expanded="false"><span id="brushName">圆笔</span></button>
         <div id="brushTypes" role="menu" aria-label="选择画笔" hidden></div>
@@ -71,6 +80,7 @@
       <div id="art">
         <canvas id="image" aria-label="图片编辑区"></canvas>
         <canvas id="mask" hidden></canvas>
+        <svg id="smartPath" aria-hidden="true" hidden><polyline/><polyline/></svg>
         <canvas id="footprint" aria-hidden="true" hidden></canvas>
         <div id="previewRect" hidden></div>
         <div id="split" hidden>
@@ -95,6 +105,21 @@
     </footer>
   </main>
   <aside>
+    <section id="smartPanel" aria-label="智能选择">
+      <div class="heading"><h2>智能选择</h2><span data-icon="lock">本地识别</span></div>
+      <p id="smartStatus" role="status">点击物体，沿轮廓粗圈，或在物体上划一笔。</p>
+      <label class="slider">选区扩边<output for="smartExpand">1 px</output>
+        <input type="range" min="0" max="24" value="1" id="smartExpand" aria-label="智能选区扩边">
+      </label>
+      <div class="row pair">
+        <button class="outline" id="smartCancel" title="取消预览 (Esc)" disabled>取消</button>
+        <button class="primary" id="smartApply" title="应用选区 (Enter)" disabled>应用选区</button>
+      </div>
+      <div class="smartTips">
+        <div>左键补选，右键排除。重新圈选可更换目标。</div>
+        <div>深色轮廓会自动补选。若仍有漏边，可增加扩边。</div>
+      </div>
+    </section>
     <section id="boardPanel" aria-label="画板设置">
       <div class="heading">
         <h2>画板</h2>

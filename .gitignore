@@ -1,6 +1,7 @@
 node_modules/
 dist/
 test-output/
+smart/models/
 PixelLockData/
 *.p12
 *.jks
