@@ -128,14 +128,12 @@
       </div>
       <p>拖动物体调整位置，拖动四角等比缩放，拖动上方圆点旋转。</p>
       <div id="moveFill">
-        <div class="heading"><h2>原位修补</h2><small id="moveSource"></small></div>
+        <div class="heading"><h2>AI 智能移动</h2><small id="moveSource"></small></div>
         <div class="row" id="repairActions">
-          <button id="moveRepair" class="outline" data-icon="spark">AI 补原位</button>
-          <button id="moveLighting" class="outline" data-icon="spark">AI 融合光影</button>
+          <button id="moveRepair" class="outline" data-icon="spark">预览 AI 效果</button>
         </div>
-        <button id="moveLocal" class="link" hidden>切换到本地修补</button>
         <button id="moveLightToggle" class="link" hidden>隐藏光影</button>
-        <p>本机自动修补原位置。移好物体后，可让 AI 清理原地的残影，在新位置补上阴影或倒影。</p>
+        <p id="moveHint"></p>
       </div>
       <p id="moveWarning" role="status" hidden></p>
     </section>
@@ -295,7 +293,7 @@
       </div>
     </div>
     <div class="previews">
-      <figure><canvas id="sendPhoto"></canvas><figcaption>原图范围 <span id="cropSize"></span></figcaption></figure>
+      <figure><canvas id="sendPhoto"></canvas><figcaption><span id="inputScene">原图范围</span> <span id="cropSize"></span></figcaption></figure>
       <figure><canvas id="sendMask"></canvas><figcaption>选区 · 白色允许修改</figcaption></figure>
       <figure id="referenceBox">
         <input id="referenceFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
@@ -382,7 +380,7 @@
     <p>点「继续编辑」将合成图用作下一轮原图，重新选区后可再次生成或导入 AI 图。「返回上一轮」可恢复上一轮的选区和候选图，仅保留一轮。</p>
     <p>也可直接导入已有的 AI 图，或一起拖入两张图片，第一张作为原图。自动对齐会跳过修改区，匹配不准时可用「微调」。导入、合成和导出均在本地完成。</p>
     <p>绿色为修改区，蓝色为保护区。点击「蒙版」隐藏或显示。选「框选」后，在右侧切换矩形、线圈和线条。线圈沿物体外侧画，线条在物体上划。两者都可单击识别，右键排除误选。松开后选区自动保留，可切回「修改」补画。</p>
-    <p>选中物体后点「移动」。拖动物体或用方向键微调，拖动四角缩放、上方圆点旋转。Enter 应用，Esc 取消。原位先在本机修补，AI 补原位与融合光影分别在确认后发起生成。</p>
+    <p>选中物体后点「移动」。拖动物体或用方向键微调，拖动四角缩放、上方圆点旋转。原位的棋盘格表示待修补区域。按 Enter 或点「AI 修补并应用」，确认后一次生成原位背景和新位置光影。也可以先预览 AI 效果，位置不变时应用会沿用预览。Esc 取消当前操作。</p>
     <p>右侧「图层」可添加图片、隐藏、排序、复制、重命名或删除图层。选中物体层可再次调整位置。编辑与图层面板分别撤销蒙版和图层操作。图层只在当前工作中保留，导出 PNG 会合并可见图层。</p>
     <p>「差异」用亮绿色标出变化像素。导出始终保存原图尺寸的合成 PNG，不包含蒙版或预览标记。</p>
     <p>滚轮缩放画布，按 Esc 取消当前操作或退出画板。可在左下角「设置」中修改快捷键。</p>

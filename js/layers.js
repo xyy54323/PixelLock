@@ -23,33 +23,57 @@ class LayerStack {
     return kept ? {...part,mask} : null
   }
 
-  // Limit the lighting request to the contour and the ground beneath each
-  // position. Exclude both footprints last, including when they overlap.
-  static lighting(base,source,target,protect) {
+  // The model sees both placements in one scene. The two output layers
+  // are disjoint, even where a short drag overlaps the original footprint.
+  static moveMasks(base,source,target,protect) {
     const edit = new Uint8Array(base.width*base.height)
-    for (const piece of [source,target]) {
-      const {x,y,width:w,height:h} = piece
-      const radius = Math.max(4,Math.min(24,Math.round(Math.min(w,h)*.14)))
-      const {box,mask} = SmartMask.union([SmartMask.pack(piece.mask,piece)],base,radius)
-      for (let row=0,i=0; row<box.height; row++) {
-        let p=(row+box.y)*base.width+box.x
-        for (let col=0; col<box.width; col++,i++,p++) if (mask[i]) edit[p]=255
-      }
-      const depth = Math.max(radius,Math.round(h*.48))
-      for (let row=0; row<depth && y+h+row<base.height; row++) {
-        const span = .7*w*Math.sqrt(1-(row/depth)**2)
-        const offset = (y+h+row)*base.width
-        edit.fill(255,offset+Math.max(0,Math.floor(x+w/2-span)),offset+Math.min(base.width,Math.ceil(x+w/2+span)))
-      }
-    }
-    for (const piece of [source,target]) {
+    const origin = new Uint8Array(edit.length), light = new Uint8Array(edit.length)
+    const stamp = (piece,write) => {
       for (let row=0,i=0; row<piece.height; row++) {
         let p = (piece.y+row)*base.width+piece.x
-        for (let col=0; col<piece.width; col++,p++,i++) if (piece.mask[i]) edit[p]=0
+        for (let col=0; col<piece.width; col++,p++,i++) if (piece.mask[i]) write(p)
       }
     }
-    for (let i=0; i<edit.length; i++) if (protect[i]) edit[i]=0
-    return edit
+    function surround(piece,out,ratio) {
+      const {x,y,width:w,height:h} = piece
+      const radius = Math.max(4,Math.min(24,Math.round(Math.min(w,h)*ratio)))
+      const {box,mask} = SmartMask.union([SmartMask.pack(piece.mask,piece)],base,radius)
+      stamp({...box,mask},p => {out[p]=255})
+      // Include the surface where a shadow or reflection meets the object.
+      const depth = Math.max(radius,Math.round(Math.min(h*.48,w*.6,144)))
+      // Carry the contact patch a little above the lowest point so
+      // shallow notches along a base don't leave detached strips behind.
+      for (let row=-Math.min(h,Math.floor(depth*.22)); row<depth && y+h+row<base.height; row++) {
+        const span = .7*w*Math.sqrt(1-(row/depth)**2)
+        const offset = (y+h+row)*base.width
+        out.fill(255,offset+Math.max(0,Math.floor(x+w/2-span)),offset+Math.min(base.width,Math.ceil(x+w/2+span)))
+      }
+      return radius
+    }
+    const feather = surround(source,origin,.04)
+    surround(target,light,.14)
+    stamp(source,p => {light[p]=0})
+    stamp(target,p => {origin[p]=light[p]=0})
+    for (let p=0; p<edit.length; p++) {
+      if (protect[p]) origin[p]=light[p]=0
+      if (light[p]) origin[p]=0
+      edit[p]=origin[p] || light[p]
+    }
+    return {edit,origin,light,feather}
+  }
+
+  // Let contact shadows reach the foot of the subject. Extend only the
+  // feather distance field, never the request mask or either output layer.
+  static contactBlend(edit,target,stride,feather) {
+    const blend = edit.slice()
+    const {x,y,width,height,mask} = target
+    for (let row=Math.max(0,height-3*feather); row<height; row++) {
+      const start = (y+row)*stride+x
+      for (let col=0; col<width; col++) {
+        if (mask[row*width+col]) blend[start+col]=255
+      }
+    }
+    return blend
   }
 
   // AI and repair layers replace a patch of the document, including alpha.

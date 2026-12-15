@@ -624,6 +624,9 @@
   }
   function finishMove(apply) {
     if (!moveState || view.drag || (apply && move.moveApply.disabled)) return
+    // Both the toolbar and Enter must pass this gate. A drag only shows
+    // a transparent placeholder, never a final background.
+    if (apply && move.needsRepair) return move.repair(true)
     const {item,adding,object,image} = move
     const state = moveState
     if (apply) {
@@ -631,11 +634,7 @@
       if (move.stats.outside) return notify('移动范围外出现变化，已阻止应用。',true)
     }
     const adjusted = item && !adding && apply ? move.adjustedItems() : null
-    const parts = !item && apply ? move.parts().map(l => {
-      if (l.kind!=='light') return l
-      const {position,fill,...layer} = l
-      return layer
-    }) : [object]
+    const parts = !item && apply ? move.parts() : [object]
     moveState = null
     move.close()
     moveMode(false)

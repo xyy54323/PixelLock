@@ -34,7 +34,7 @@
     return { width, height, data: new Uint8ClampedArray(width * height * 4) };
   }
 
-  function cropBox(edit, protect, w, h) {
+  function cropBox(edit, protect, w, h, repair) {
     let left = w, top = h, right = 0, bottom = 0;
     for (let y = 0; y < h; y++) {
       const start = y * w;
@@ -56,6 +56,13 @@
     const context = Math.min(384, 4 * Math.min(sw, sh));
     const padded = (n, size) => small ? size : Math.min(size, Math.max(MIN_SIDE, context, n + 2 * Math.ceil(n / 4)));
     let width = padded(sw, w), height = padded(sh, h);
+    // For a tall/wide object, a narrow crop hides the scene on either side.
+    // Give the model more context without enlarging the writable mask.
+    if (repair) {
+      const side = Math.min(1024,Math.max(width,height));
+      width = Math.min(w,Math.max(width,side));
+      height = Math.min(h,Math.max(height,side));
+    }
     // Expand the short side first. If the canvas is too thin, trim only
     // surplus context on the long side. Never cut into the selection.
     width = Math.min(w, Math.max(width, Math.ceil(height / MAX_RATIO)));
@@ -68,10 +75,10 @@
     return { x, y, width, height };
   }
 
-  function prepare(base, edit, protect) {
+  function prepare(base, edit, protect, {repair = false} = {}) {
     checkImage(base);
     checkMasks(edit, protect, base.width, base.height);
-    const box = cropBox(edit, protect, base.width, base.height);
+    const box = cropBox(edit, protect, base.width, base.height, repair);
     const { x, y, width, height } = box;
     const image = raster(width, height), mask = raster(width, height);
     for (let row = 0, j = 0; row < height; row++) {
@@ -370,6 +377,31 @@
     return result || patch;
   }
 
+  // Measure fine luminance detail on the unchanged reference surface. A
+  // synthetic, deterministic noise term restores only the missing variance.
+  // Never sample the original subject as texture for the new background.
+  function matchGrain(source,patch,region,coverage) {
+    const target = detail(source,region);
+    if (!target || target < 3) return patch;
+    const actual = detail(patch,region);
+    if (actual === null || actual >= target-1) return patch;
+    const deviation = Math.min(10,1.3*Math.sqrt(target*target-actual*actual));
+    const result = raster(patch.width,patch.height);
+    result.data.set(patch.data);
+    let state = 173;
+    function sample() {
+      state = (Math.imul(state,1664525)+1013904223) >>> 0;
+      return state / 4294967296;
+    }
+    for (let p=0; p<region.length; p++) {
+      const i = 4*p;
+      if (region[p]!==255 || (coverage && !coverage[p]) || result.data[i+3]!==255) continue;
+      const noise = (sample()+sample()-1)*Math.sqrt(6)*deviation;
+      for (let c=0;c<3;c++) result.data[i+c] += noise;
+    }
+    return result;
+  }
+
   // Image-to-image prompts use normalized coordinates on the sent crop.
   // Send the stencil too whenever the bounding box contains an unselected pixel.
   function promptRegion(mask) {
@@ -394,6 +426,6 @@
     };
   }
 
-  root.EditPatch = { prepare, selection, place, changeWeights, resizeGenerated, registration, matchColor, promptRegion };
+  root.EditPatch = { prepare, selection, place, changeWeights, resizeGenerated, registration, matchColor, matchGrain, promptRegion };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.EditPatch;
 })(globalThis);

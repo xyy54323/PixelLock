@@ -49,87 +49,139 @@ async function lighting(page,app) {
     await page.mouse.up()
   }
   await drag(162,655,250,764)
+  // One protected island inside the original selection and a second where
+  // the cutout will be placed. Neither repair nor lighting may touch them.
+  await page.click('[data-tool=protect]')
+  await page.fill('#size','15')
+  await drag(211,711,211,711)
+  await drag(423,756,423,756)
   await page.evaluate(() => {
     const pixels = id => {
       const c = document.getElementById(id)
       return new Uint32Array(c.getContext('2d').getImageData(0,0,c.width,c.height).data.buffer)
     }
-    globalThis.probe = {pixels,before:pixels('image'),mask:pixels('mask')}
+    const tint = pixels('mask')
+    const mask = Uint8Array.from(tint,c => (c&255)>150 ? 1 : 0)
+    const locked = Uint8Array.from(tint,(c,i) => c && !mask[i] ? 1 : 0)
+    globalThis.probe = {pixels,before:pixels('image'),mask,locked}
   })
+  assert.ok(await page.evaluate(() => probe.locked[711*1600+211] && probe.locked[756*1600+423]))
   await page.click('#moveTool')
   await drag(193,724,423,758)
   const dx = Number(await page.inputValue('#moveX')), dy = Number(await page.inputValue('#moveY'))
   assert.ok(Math.abs(dx-230)<=2 && Math.abs(dy-34)<=2)
-  await page.evaluate(() => {probe.local = probe.pixels('image')})
-  await page.click('#moveLighting')
-  await page.locator('#generateDialog').waitFor()
-  assert.equal(await page.textContent('#generationTitle'),'AI 融合光影')
+  const dialog = page.locator('#generateDialog')
+  const requests = () => app.evaluate(() => globalThis.lightTest.calls.length)
+  const moveX = async x => {
+    await page.fill('#moveX',String(x))
+    await page.press('#moveX','Tab')
+  }
+
+  // A preview cannot be reused after the target position changes.
+  await moveX(dx+70)
+  await page.click('#moveRepair')
+  await dialog.waitFor()
+  assert.equal(await page.textContent('#generationTitle'),'AI 智能移动')
+  assert.equal(await requests(),0)
+  await page.click('#generate')
+  await dialog.waitFor({state:'hidden'})
+  assert.ok(await page.isVisible('#moveLightToggle'))
+  assert.ok(await page.isHidden('#layerPanel'))
+  await moveX(dx)
+  assert.ok(await page.isHidden('#moveLightToggle'))
+  await page.click('#moveApply')
+  await dialog.waitFor()
+  assert.equal(await page.textContent('#generationTitle'),'AI 智能移动')
+  assert.equal(await requests(),1)
+  await page.click('#closeGeneration')
+  await dialog.waitFor({state:'hidden'})
+
+  // Generate both neighborhoods in one request, remaining in preview.
+  await page.click('#moveRepair')
+  await dialog.waitFor()
   assert.ok(await page.isHidden('#referenceBox'))
   const scope = await page.evaluate(({dx,dy}) => {
-    const {pixels,local,mask} = probe
+    const {pixels,before,mask,locked} = probe
     const photo = pixels('sendPhoto'), guide = pixels('sendMask')
     const {width:w,height:h} = document.getElementById('sendPhoto')
-    // Recover the crop origin from actual pixels, independently of the
-    // production crop/expansion code and of display zoom and rounding.
-    const origin = local.findIndex((v,p) => v===photo[0] && p%1600+w<=1600 &&
-      local[p+w-1]===photo[w-1] && local[p+(h-1)*1600]===photo[(h-1)*w] &&
-      local[p+(h-1)*1600+w-1]===photo.at(-1))
-    if (origin<0) throw new Error('Lighting input must use the local move preview')
+    const offset = probe.offset = dy*1600+dx
+    // The uploaded scene contains the original boat plus its moved copy.
+    const scene = probe.scene = before.slice()
+    for (let i=0; i<before.length; i++) {
+      if (mask[i] && !locked[i+offset]) scene[i+offset] = before[i]
+    }
+    // Recover the crop origin from pixels independently of production code.
+    const origin = scene.findIndex((v,p) => v===photo[0] && p%1600+w<=1600 &&
+      scene[p+w-1]===photo[w-1] && scene[p+(h-1)*1600]===photo[(h-1)*w] &&
+      scene[p+(h-1)*1600+w-1]===photo.at(-1))
+    if (origin<0) throw new Error('Unknown move input crop')
     const start = mask.findIndex(Boolean), end = mask.findLastIndex(Boolean)
     const near = p => p%1600>=start%1600-25 && p%1600<=end%1600+25 &&
       Math.floor(p/1600)>=Math.floor(start/1600)-25 && Math.floor(p/1600)<=Math.floor(end/1600)+60
-    const allowed = probe.allowed = new Uint8Array(local.length)
-    probe.offset = dy*1600+dx
-    let source = 0, target = 0, invalid = 0
+    const allowed = probe.allowed = new Uint8Array(scene.length)
+    let source = 0, target = 0, invalid = 0, cut = 0, belowSource = 0, belowTarget = 0
     for (let i=0; i<photo.length; i++) {
-      const p = origin+Math.floor(i/w)*1600+i%w, q = p-probe.offset
-      if (photo[i]!==local[p]) invalid++
+      const p = origin+Math.floor(i/w)*1600+i%w, q = p-offset
+      if (photo[i]!==scene[p]) invalid++
       if (!(guide[i]&255)) continue
-      allowed[p] = 1
-      if (mask[p] || mask[q]) invalid++
-      else if (near(p)) source++
-      else if (near(q)) target++
-      else invalid++
+      if (locked[p] || mask[q]) invalid++
+      else if (near(p)) {
+        allowed[p] = 1
+        source++
+        if (mask[p]) cut++
+        if (p>end+1600*25) belowSource++
+      } else if (near(q)) {
+        allowed[p] = 2
+        target++
+        if (q>end+1600*25) belowTarget++
+      } else invalid++
     }
-    return {source,target,invalid}
+    return {source,target,invalid,cut,belowSource,belowTarget,selected:mask.reduce((sum,v) => sum+v,0)}
   },{dx,dy})
-  assert.ok(scope.source>0 && scope.target>0)
-  assert.equal(scope.invalid,0,'only the two neighborhoods outside the footprints may be painted')
-  assert.equal(await app.evaluate(() => globalThis.lightTest.calls.length),0)
+  assert.equal(scope.invalid,0,'exclude the moved subject, protection and distant background')
+  assert.equal(scope.cut,scope.selected,'repair the entire unprotected source footprint')
+  assert.ok(scope.source>scope.cut && scope.target>0)
+  assert.ok(scope.belowSource>0 && scope.belowTarget>0,'allow reflections under both positions')
+  assert.equal(await requests(),1)
   await page.click('#generate')
-  await page.locator('#generateDialog').waitFor({state:'hidden'})
-  const call = await app.evaluate(() => globalThis.lightTest.calls[0])
+  await dialog.waitFor({state:'hidden'})
+  assert.ok(await page.isVisible('#moveApply'))
+  assert.ok(await page.isHidden('#layerPanel'))
+  const call = await app.evaluate(() => globalThis.lightTest.calls[1])
   assert.equal(call.white,scope.source+scope.target)
   assert.equal(call.attachment,false)
   await page.evaluate(() => {probe.preview = probe.pixels('image')})
+  const inspect = () => page.evaluate(() => {
+    const {pixels,before,scene,mask,locked,offset,preview,allowed} = probe
+    const image = pixels('image')
+    let source = 0, target = 0, outside = 0, damaged = 0, mismatch = 0
+    for (let i=0; i<image.length; i++) {
+      if (locked[i] && image[i]!==before[i]) damaged++
+      if (mask[i] && !locked[i+offset] && image[i+offset]!==before[i]) damaged++
+      if (image[i]!==preview[i]) mismatch++
+      if (image[i]===scene[i]) continue
+      if (allowed[i]===1) source++
+      else if (allowed[i]===2) target++
+      else outside++
+    }
+    return {source,target,outside,damaged,mismatch}
+  })
+  const result = await inspect()
+  assert.ok(result.source>=scope.cut && result.target>0)
+  assert.equal(result.outside,0)
+  assert.equal(result.damaged,0)
   await page.click('#moveLightToggle')
-  assert.ok(await page.evaluate(() => probe.pixels('image').every((v,i) => v===probe.local[i])))
+  const hidden = await inspect()
+  assert.equal(hidden.source,result.source)
+  assert.equal(hidden.target+hidden.outside+hidden.damaged,0,'hiding light preserves repair and hides target effects')
   await page.click('#moveLightToggle')
   await page.click('#moveApply')
   const eye = page.locator('#layerList [data-kind=light] [data-layer-action=toggle]')
   await eye.waitFor()
-  const inspect = () => page.evaluate(() => {
-    const {pixels,before,mask,offset,local,preview,allowed} = probe
-    const image = pixels('image')
-    let changed = 0, outside = 0, damaged = 0, mismatch = 0
-    for (let i=0; i<image.length; i++) {
-      if (mask[i] && image[i+offset]!==before[i]) damaged++
-      if (image[i]!==preview[i]) mismatch++
-      if (image[i]!==local[i]) {
-        if (allowed[i]) changed++
-        else outside++
-      }
-    }
-    return {changed,outside,damaged,mismatch}
-  })
-  const result = await inspect()
-  assert.ok(result.changed>0)
-  assert.equal(result.outside,0)
-  assert.equal(result.damaged,0)
-  assert.equal(result.mismatch,0,'Apply must preserve the preview')
+  assert.equal(await requests(),2,'Apply reuses the preview at an unchanged position')
+  assert.deepEqual(await inspect(),result,'Apply must preserve the preview')
   await eye.click()
-  const hidden = await inspect()
-  assert.equal(hidden.changed+hidden.outside+hidden.damaged,0,'hiding light must restore the local move')
+  assert.deepEqual(await inspect(),hidden)
   await eye.click()
   assert.deepEqual(await inspect(),result)
   assert.equal(await page.textContent('#outside'),'0 像素')
@@ -141,6 +193,7 @@ async function lighting(page,app) {
   await page.press('#moveX','Tab')
   await page.click('#moveApply')
   assert.equal(await eye.getAttribute('aria-pressed'),'false')
+  assert.equal(await requests(),2,'moving the committed layer alone does not start a new request')
   await page.click('#undo')
   assert.deepEqual(await inspect(),result)
 }
@@ -213,7 +266,7 @@ async function run() {
     await lighting(page,app)
     await aiLayer(page)
     const probe = await app.evaluate(() => globalThis.lightTest)
-    assert.equal(probe.calls.length,2)
+    assert.equal(probe.calls.length,3)
     assert.deepEqual(probe.external,[])
     assert.deepEqual(errors,[])
     console.log('Lighting and AI layer desktop checks passed.')

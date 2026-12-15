@@ -373,7 +373,7 @@ body:not(.showLayers) #layerPanel,body:not(.moving) :is(#movePanel,#moveToolbar)
 #moveFill {padding-top:18px;border-top:1px solid var(--line);margin-top:20px}
 #repairActions button,#layerMove {width:100%;color:var(--accent);border-color:#c2f57038;background:#c2f5700b;padding-inline:5px;gap:4px}
 #repairActions button:enabled:hover,#layerMove:enabled:hover {background:#c2f5701b}
-#moveLocal,#moveLightToggle {margin:9px auto 0}
+#moveLightToggle {margin:9px auto 0}
 .moving :is(header,nav) button[inert]:not([aria-pressed=true]) {opacity:.42}
 .showLayers nav [data-tool][aria-pressed=true] {color:#b1b7c0;background:none}
 #movePanel .fields {grid-template-columns:repeat(2,minmax(0,1fr))}

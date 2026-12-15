@@ -26,7 +26,7 @@ test('translate through a protected target, verify both footprints and reject a 
   const clipped = Stack.except(shifted,protect,6)
   assert.deepEqual([...part.mask],[1,1])
   assert.deepEqual([...clipped.mask],[0,1])
-  const items = [Stack.make('repair','fill',Raster.fill(image,part)),Stack.make('object','move',clipped)]
+  const items = [Stack.make('repair','gap',Raster.gap(part)),Stack.make('object','move',clipped)]
   const output = Stack.render(image,items)
   assert.deepEqual(output.data.slice(12,16),image.data.slice(12,16))
   assert.deepEqual(output.data.slice(16,20),image.data.slice(4,8))
@@ -38,21 +38,39 @@ test('translate through a protected target, verify both footprints and reject a 
   assert.equal(Stack.except(shifted,protect,6),null)
 })
 
-test('shadow mask excludes overlapping objects, protection and far corners',() => {
+test('a short drag repairs exposed pixels without repainting the new object, protected pixels or distant corners',() => {
   const image = base(38,33)
   const mask = new Uint8Array(49).fill(1)
   const src = {x:10,y:11,width:7,height:7,mask}
   const dst = {...src,x:14,y:10}
   const protect = new Uint8Array(38*33)
   protect[19*38+19]=255
-  const edit = Stack.lighting(image,src,dst,protect)
-  for (const part of [src,dst]) for (let y=0; y<7; y++) for (let x=0; x<7; x++) {
-    assert.equal(edit[(part.y+y)*38+part.x+x],0)
+  const {edit,origin,light} = Stack.moveMasks(image,src,dst,protect)
+  for (let y=0; y<7; y++) for (let x=0; x<7; x++) {
+    assert.equal(edit[(dst.y+y)*38+dst.x+x],0)
+    assert.equal(origin[(src.y+y)*38+src.x+x],x>=4 && y<6 ? 0 : 255)
+  }
+  for (let i=0;i<edit.length;i++) {
+    assert.equal(edit[i],origin[i]+light[i])
+    assert.ok(edit[i]===255 || edit[i]===0)
   }
   assert.equal(edit[0],0)
   assert.equal(edit[19*38+19],0)
   assert.equal(edit[19*38+18],255)
   assert.equal(edit.at(-1),0)
+})
+
+test('the shadow meets the foot of the object without giving the AI permission to redraw it',() => {
+  const target = {x:3,y:4,width:2,height:8,mask:new Uint8Array(16).fill(1)}
+  target.mask[15]=0
+  const edit = new Uint8Array(20*20)
+  edit[12*20+3]=255
+  const blend=Stack.contactBlend(edit,target,20,2)
+  assert.equal(blend[11*20+3],255)
+  assert.equal(blend[11*20+4],0)
+  assert.equal(blend[4*20+3],0)
+  assert.equal(blend[12*20+3],255)
+  assert.equal(edit.filter(Boolean).length,1)
 })
 
 test('transparent foreground blends over lower layers while a replacement can clear alpha',() => {

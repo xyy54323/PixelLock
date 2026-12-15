@@ -71,6 +71,8 @@ class Generation {
       this.dialog.classList.remove('repair')
       this.referenceBox.hidden = false
       this.generationTitle.lastChild.nodeValue = this.originalTitle
+      this.generate.lastChild.nodeValue = this.originalAction
+      this.inputScene.textContent = '原图范围'
       this.prompt.value = this.originalPrompt
     }
     this.options = {}
@@ -158,8 +160,8 @@ class Generation {
   showTime() {
     const elapsed = Math.floor((Date.now() - this.started) / 1000)
     this.generationProgress.textContent = this.running ? this.step + ' · ' + elapsed + ' 秒' :
-      this.options.lighting ? '白色区域用于修正光影，移动后的物体已锁定。' :
-      this.options.repair ? 'AI 只补全原位置的背景，移动的物体由本机保留。' :
+      this.options.apply ? '一次生成原位背景和新位置光影，完成后自动应用。' :
+      this.options.repair ? '同时预览两处效果。位置不变时应用不会重复生成。' :
       this.doc?.candidate ? '从本轮原图重绘。要保留当前效果，请先点「继续编辑」' :
       this.doc?.round > 1 ? '本轮原图为第 ' + (this.doc.round - 1) + ' 轮的合成图' :
       '结果将作为新候选图，可切回上一版'
@@ -229,7 +231,7 @@ class Generation {
     this.resetOptions()
     this.setReference(null)
     this.doc = doc
-    this.prepared = EditPatch.prepare(doc.base,doc.edit,doc.protect)
+    this.prepared = EditPatch.prepare(doc.base,doc.edit,doc.protect,{repair:options.repair})
     const { image, mask } = this.prepared
     const factor = Math.min(1,1536 / Math.max(image.width,image.height))
     const w = Math.max(1,Math.round(image.width * factor))
@@ -268,19 +270,23 @@ class Generation {
       this.referenceBox.hidden = true
       // The heading also contains the spark icon. Only change its text node.
       this.originalTitle = this.generationTitle.lastChild.nodeValue
-      this.generationTitle.lastChild.nodeValue = options.lighting ? 'AI 融合光影' : 'AI 补原位'
+      this.originalAction = this.generate.lastChild.nodeValue
+      if (options.apply) this.generate.lastChild.nodeValue = '生成并应用'
+      this.generationTitle.lastChild.nodeValue = 'AI 智能移动'
+      this.inputScene.textContent = '原位与新位置'
       this.originalPrompt = this.prompt.value
-      this.promptLabel.textContent = options.lighting ? '如何融合光影？' : '如何补全背景？'
-      this.prompt.placeholder = options.lighting ? '描述需要的光影与倒影。' : '描述原位置应延续的背景。'
-      this.prompt.value = options.lighting ? options.prompt :
-        '移除选区内的物体，用周围的背景自然补全原位置。延续原有纹理、透视和光照，保持边缘连贯，不添加新物体。'
+      this.promptLabel.textContent = '原位背景与新位置光影'
+      this.prompt.placeholder = '描述如何补全原位、融合新位置的光影。'
+      this.prompt.value = options.prompt(this.prepared.box)
     }
     this.showTime()
     this.dialog.showModal()
     let api = false
     try { api = localStorage.getItem('generationProvider') === 'api' } catch {}
     this.choose(api)
+    if (options.repair) this.prompt.setSelectionRange(0,0)
     this.prompt.focus()
+    if (options.repair) this.prompt.scrollTop = 0
   }
   cancel() {
     if (this.canceled || !this.running) return
@@ -349,7 +355,11 @@ class Generation {
       const provider = this.api ? 'API · ' + this.config.model : 'Codex'
       const install = this.options.install ?? this.install
       await install({box,source,patch,reframed,region,provider},t)
+      // Restore the editing prompt before the move creates a new round.
+      const apply = this.options.apply
+      if (apply) this.resetOptions()
       this.dialog.close()
+      apply?.()
     } catch (error) {
       this.generationError.textContent = error.message || '本次生成未完成，请检查连接。'
       this.generationError.hidden = false

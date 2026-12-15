@@ -11,30 +11,43 @@ const output = path.join(root,'test-output')
 
 async function offline(app,target) {
   return app.evaluate(({app,dialog,ipcMain,nativeImage,session},target) => {
-    const probe = globalThis.layerTest = {calls:[], external:[]}
+    const probe = globalThis.layerTest = {mode:'blocked',calls:[],external:[]}
     session.defaultSession.webRequest.onBeforeRequest(
       {urls:['http://*/*','https://*/*','ws://*/*','wss://*/*']},
       (request,cb) => { probe.external.push(request.url); cb({cancel:true}) })
     dialog.showMessageBoxSync = () => 1
     dialog.showSaveDialog = async () => ({canceled:false,filePath:target})
-    for (const name of ['api:models','api:generate','codex:status','codex:generate']) ipcMain.removeHandler(name)
+    for (const name of ['api:models','api:generate','codex:status','codex:generate','generation:cancel']) ipcMain.removeHandler(name)
     ipcMain.handle('codex:status',() => ({ok:true}))
+    let finish
+    ipcMain.handle('generation:cancel',() => {
+      finish?.({ok:false,canceled:true})
+      finish = null
+      probe.pending = false
+      return true
+    })
     ipcMain.handle('codex:generate',(_event,{prompt,image,mask,reference,sketch}) => {
+      const call = {mode:probe.mode,prompt,reference:!!reference,sketch:!!sketch}
+      probe.calls.push(call)
+      if (probe.mode==='cancel') return new Promise(resolve => { finish=resolve; probe.pending=true })
+      if (probe.mode==='unchanged') return {ok:true,image}
+      if (probe.mode!=='success') return {ok:false,error:'模拟补图失败'}
       const photo = nativeImage.createFromBuffer(Buffer.from(image))
       const stencil = nativeImage.createFromBuffer(Buffer.from(mask))
       const {width,height} = photo.getSize()
       const data = photo.toBitmap(), labels = stencil.toBitmap()
       const source = Buffer.from(data)
       let selected = 0
-      // Sample the lake next to the near sailboat. Deliberately corrupt
-      // the crop corner outside the request mask to test local clipping.
+      // Fill with a nearby lake sample and deliberately corrupt the crop
+      // corner outside the request mask to test local clipping.
       for (let i = 0; i < data.length; i += 4) {
         if (labels[i] === 255) {
           selected++
-          source.copy(data,i,i+4*80,i+4*81)
+          const sample = i+(i/4%width+80<width ? 320 : -320)
+          source.copy(data,i,sample,sample+4)
         } else if (i/4 % width < 18 && i < 4*width*18) data.writeUInt32LE(0xffff00ff,i)
       }
-      probe.calls.push({prompt,selected,reference:!!reference,sketch:!!sketch,photo:photo.getSize(),mask:stencil.getSize()})
+      Object.assign(call,{selected,photo:photo.getSize(),mask:stencil.getSize()})
       const result = nativeImage.createFromBitmap(data,{width,height})
       return {ok:true,image:new Uint8Array(result.toPNG())}
     })
@@ -97,7 +110,7 @@ async function exercise(page,app,target) {
       const view = BrowserWindow.getAllWindows()[0].webContents
       return (await view.capturePage()).toPNG().toString('base64')
     })
-    await fs.writeFile(path.join(output,'layers-' + name + '.png'),Buffer.from(png,'base64'))
+    await fs.writeFile(path.join(output,'layers-mock-' + name + '.png'),Buffer.from(png,'base64'))
   }
   const at = async () => {
     const frame = await page.locator('#image').boundingBox()
@@ -164,79 +177,144 @@ async function exercise(page,app,target) {
   assert.deepEqual(await digest(),before)
   assert.deepEqual(await digest('#mask'),mask,'cancel must preserve the selection')
 
-  // Check the offline path first. Both screenshots show actual local results.
+  // Dragging previews a transparent hole. A missing background must never
+  // enter the layer stack, even on Enter or when a generation fails.
+  await page.evaluate(() => { document.querySelector('#prompt').value = '保留原来的提示词' })
   await click('#moveTool')
   const delta = await drag()
-  const local = await digest()
+  const pending = await digest()
+  assert.equal(await page.locator('#moveLocal,#moveLighting').count(),0)
+  const holes = await page.evaluate(({dx,dy}) => {
+    const {original,inside,pixels} = layerTest
+    const image = new Uint32Array(pixels(document.querySelector('#image')).buffer)
+    const offset = 1600*dy+dx
+    let transparent = 0, moved = 0, outside = 0
+    for (let i=0;i<image.length;i++) {
+      if (inside[i]) {
+        if (!(image[i]>>>24)) transparent++
+        if (image[i+offset]===original[i]) moved++
+      } else if (!inside[i-offset] && image[i]!==original[i]) outside++
+    }
+    return {transparent,moved,outside}
+  },delta)
+  assert.deepEqual(holes,{transparent:selected,moved:selected,outside:0})
   await screenshot('move')
-  await click('#moveApply')
+  assert.equal((await mock()).calls.length,0)
+
+  const dialog = page.locator('#generateDialog')
+  let white
+  const runRepair = async mode => {
+    const sent = (await mock()).calls.length
+    if (mode==='cancel') await page.press('#moveX','Enter')
+    else await click('#moveApply')
+    await dialog.waitFor()
+    assert.equal(await page.textContent('#generationTitle'),'AI 智能移动')
+    assert.match(await page.inputValue('#prompt'),/背景/)
+    assert.ok(await page.isHidden('#addReference'))
+    assert.equal((await mock()).calls.length,sent,'Apply cannot upload an image without confirmation')
+    if (mode==='success') {
+      // Read back the same mask presented to the user, including the new
+      // shadow footprint. No calls into the production mask builder.
+      white = await page.evaluate(({dx,dy}) => {
+        const {original,inside,pixels} = layerTest
+        const photo = new Uint32Array(pixels(document.querySelector('#sendPhoto')).buffer)
+        const labels = pixels(document.querySelector('#sendMask'))
+        const {width:w,height:h} = document.querySelector('#sendPhoto')
+        const origin = original.findIndex((v,p) => v===photo[0] && p%1600+w<=1600 &&
+          original[p+w-1]===photo[w-1] && original[p+(h-1)*1600]===photo[(h-1)*w] &&
+          original[p+(h-1)*1600+w-1]===photo.at(-1))
+        if (origin<0) throw new Error('unknown crop location')
+        const offset = dy*1600+dx
+        const allowed = layerTest.allowed = new Uint8Array(original.length)
+        let white = 0
+        for (let i=0; i<photo.length; i++) {
+          const p = origin+Math.floor(i/w)*1600+i%w
+          const copy = inside[p-offset]
+          if (photo[i]!==original[copy ? p-offset : p]) throw new Error('model input must include both boats')
+          if (labels[4*i]) {
+            if (copy) throw new Error('the destination boat cannot be redrawn')
+            allowed[p]=1
+            white++
+          }
+        }
+        if (inside.some((v,p) => v && !allowed[p])) throw new Error('original boat omitted from repair mask')
+        return white
+      },delta)
+      assert.ok(white>selected)
+    }
+    if (mode!=='close') {
+      await app.evaluate((_,mode) => {globalThis.layerTest.mode=mode},mode)
+      await click('#generate')
+      if (mode==='success') return
+      if (mode==='cancel') {
+        const deadline = Date.now()+8000
+        while (!(await mock()).pending) {
+          if (Date.now()>deadline) assert.fail('cancel test did not reach the mock provider')
+          await new Promise(resolve => setTimeout(resolve,25))
+        }
+        await click('#cancelGeneration')
+        await page.locator('#generationProgress').filter({hasText:/已取消/}).waitFor()
+      } else {
+        const error = page.locator('#generationError')
+        await error.waitFor()
+        if (mode==='failure') assert.match(await error.textContent(),/模拟补图失败/)
+        else assert.ok((await error.textContent()).trim())
+      }
+    }
+    await click('#closeGeneration')
+    await dialog.waitFor({state:'hidden'})
+    await page.waitForFunction(() => document.getElementById('prompt').value==='保留原来的提示词')
+    assert.equal((await mock()).calls.length,sent+(mode==='close' ? 0 : 1))
+    assert.deepEqual(await digest(),pending,'a failed repair must preserve the move preview')
+    assert.ok(await page.isVisible('#moveApply'))
+    assert.ok(await page.isHidden('#moveLightToggle'))
+    assert.ok(await page.isHidden('#layerPanel'))
+    assert.equal(Number(await page.inputValue('#moveX')),delta.dx)
+    assert.equal(Number(await page.inputValue('#moveY')),delta.dy)
+  }
+  for (const mode of ['close','cancel','failure','unchanged','success']) await runRepair(mode)
+  await dialog.waitFor({state:'hidden'})
   await page.locator('#layerPanel').waitFor()
-  assert.deepEqual(await digest(),local)
+  assert.ok(await page.isHidden('#moveApply'))
+  const {calls} = await mock()
+  assert.deepEqual(calls.map(c => c.mode),['cancel','failure','unchanged','success'])
+  const call = calls.at(-1)
+  assert.equal(call.selected,white,'one request must cover both neighborhoods')
+  assert.equal(call.reference || call.sketch,false)
+  assert.deepEqual(call.photo,call.mask)
+  assert.ok(call.photo.width < 1600 && call.photo.height < 1000)
+  const preview = await digest()
+  assert.notDeepEqual(preview,pending,'successful repair replaces the transparent hole')
   await screenshot('applied')
   await click('#undo')
   assert.deepEqual(await digest(),before)
-  await click('#redo')
-  assert.deepEqual(await digest(),local)
-  await click('#undo')
-  await click('#editToggle')
-  assert.deepEqual(await digest('#mask'),mask)
-  assert.equal((await mock()).calls.length,0)
-
-  // Canceling the repair dialog must preserve the move and the normal prompt.
-  await page.evaluate(() => { document.querySelector('#prompt').value = '保留原来的提示词' })
-  await click('#moveTool')
-  assert.deepEqual(await drag(),delta)
-  const dialog = page.locator('#generateDialog')
-  await click('#moveRepair')
-  await dialog.waitFor()
-  assert.match(await page.textContent('#generationTitle'),/补原位/)
-  assert.match(await page.inputValue('#prompt'),/背景/)
-  assert.ok(await page.isHidden('#addReference'))
-  await click('#closeGeneration')
-  await dialog.waitFor({state:'hidden'})
-  assert.deepEqual(await digest(),local)
-  assert.equal((await mock()).calls.length,0)
-  await click('#moveRepair')
-  await click('#generate')
-  await dialog.waitFor({state:'hidden'})
-  await page.locator('#moveApply').waitFor()
-  const {calls} = await mock()
-  assert.equal(calls.length,1)
-  const [call] = calls
-  assert.equal(call.selected,selected,'request only the original footprint')
-  assert.equal(call.reference || call.sketch,false)
-  assert.deepEqual(call.photo,call.mask)
-  assert.ok(call.photo.width < 512 && call.photo.height < 512)
   assert.equal(await page.inputValue('#prompt'),'保留原来的提示词')
-  const preview = await digest()
-  assert.notDeepEqual(preview,local,'a successful repair must replace the local fill')
-  await click('#moveLocal')
-  assert.deepEqual(await digest(),local)
-  await click('#moveLocal')
+  await click('#redo')
   assert.deepEqual(await digest(),preview)
-  await click('#moveApply')
-  await idle()
-  await page.locator('#layerPanel').waitFor()
   const object = '#layerList [data-kind=object]'
   const repair = '#layerList [data-kind=repair]'
+  const light = '#layerList [data-kind=light]'
   await page.locator(object).waitFor()
   await page.locator(repair).waitFor()
+  await page.locator(light).waitFor()
   assert.deepEqual(await digest(),preview,'applying must match the on-screen preview')
   assert.equal(await page.textContent('#outside'),'0 像素')
 
   const stats = await page.evaluate(({dx,dy}) => {
-    const {original,inside,pixels} = globalThis.layerTest
+    const {original,inside,pixels,allowed} = globalThis.layerTest
     const image = new Uint32Array(pixels(document.querySelector('#image')).buffer)
     const offset = dy*1600+dx
-    let moved = 0, repaired = 0, outside = 0
+    let moved = 0, repaired = 0, outside = 0, missing = 0
     for (let i = 0; i < image.length; i++) {
       if (inside[i]) {
+        if ((image[i]>>>24)!==255) missing++
         if (image[i] !== original[i]) repaired++
         if (image[i+offset] === original[i]) moved++
-      } else if (!inside[i-offset] && original[i] !== image[i]) outside++
+      } else if (!inside[i-offset] && !allowed[i] && original[i] !== image[i]) outside++
     }
-    return {moved,repaired,outside}
+    return {moved,repaired,outside,missing}
   },delta)
+  assert.equal(stats.missing,0)
   assert.equal(stats.outside,0)
   assert.equal(stats.moved,selected,'preserve every original pixel when translating')
   assert.ok(stats.repaired > selected*.95)
@@ -252,8 +330,9 @@ async function exercise(page,app,target) {
   await idle()
   assert.equal(await page.locator(object).count(),1)
   assert.equal(await page.locator(repair).count(),1)
+  assert.equal(await page.getAttribute(light+' [data-layer-action=toggle]','aria-pressed'),'false')
   assert.notDeepEqual(await digest(),preview)
-  assert.equal((await mock()).calls.length,1)
+  assert.equal((await mock()).calls.length,calls.length)
   await click('#undo')
   assert.deepEqual(await digest(),preview,'undo restores the first position')
 
@@ -281,9 +360,11 @@ async function exercise(page,app,target) {
   await click(object+' [data-layer-action=toggle]')
   const fill = await digest()
   assert.notDeepEqual(fill,preview)
+  await click(light+' [data-layer-action=toggle]')
   await click(repair+' [data-layer-action=toggle]')
-  assert.deepEqual(await digest(),before,'hiding both layers restores the exact input')
+  assert.deepEqual(await digest(),before,'hiding all three layers restores the exact input')
   await click(repair+' [data-layer-action=toggle]')
+  await click(light+' [data-layer-action=toggle]')
   await click(object+' [data-layer-action=toggle]')
   assert.deepEqual(await digest(),preview)
   await click(object+' [data-layer-action=select]')
@@ -314,6 +395,7 @@ async function exercise(page,app,target) {
     return [...new Uint8Array(await crypto.subtle.digest('SHA-256',image.data))]
   },(await fs.readFile(target)).toString('base64'))
   assert.deepEqual(exported,preview,'export the visible stack without the transform handles')
+  assert.equal((await mock()).calls.length,calls.length,'layer adjustments must reuse the repair')
   assert.deepEqual((await mock()).external,[])
   console.log('Layers desktop checks passed:',{selected,...stats,...delta})
 }

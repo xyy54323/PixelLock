@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { cut, transform, fill } = require('../js/move-raster.js');
+const { cut, transform, gap, changed } = require('../js/move-raster.js');
 
 function image(width, height, pixel) {
   const data = new Uint8ClampedArray(4*width*height);
@@ -29,7 +29,7 @@ test('moving cuts only the allowed pixels, keeps hidden RGB and never mutates th
   const moved = transform(source,{dx:-2,dy:1},8,5);
   assert.deepEqual(moved,{...source,x:1,y:2});
   assert.equal(moved.data,source.data);
-  const background = fill(base,source);
+  const background = gap(source);
   assert.deepEqual(background.mask,source.mask);
   assert.deepEqual(bytes(background,1,0),[0,0,0,0]);
   assert.deepEqual({base,edit,protect},original);
@@ -99,38 +99,45 @@ test('reduction averages high-frequency lines and enlargement keeps opaque edges
   assert.ok(large.data.every((v,i) => i%4 !== 3 || v === 255));
 });
 
-test('background reconstruction preserves striped water and a smooth color gradient without reading the subject', () => {
-  const base = image(160,120,(x,y) => [30+x,48+y,y%5 === 1 ? 88 : 160,255]);
-  const edit = new Uint8Array(160*120);
-  for (let y = 35; y < 80; y++) {
-    const s = Math.floor((y-30)/3);
-    edit.fill(255,160*y+66-s,160*y+66+s);
-  }
-  const clean = structuredClone(base);
-  for (let p = 0; p < edit.length; p++) {
-    if (edit[p]) base.data.set([255,0,0,255],4*p);
-  }
-  const before = structuredClone(base);
-  const piece = cut(base,edit);
-  const patch = fill(base,piece);
-  assert.deepEqual(base,before);
-  assert.deepEqual(patch,cut(clean,edit));
-  assert.deepEqual(fill(base,piece),patch);
+test('a pending move exposes a clean transparent hole without copying adjacent objects', () => {
+  const base=image(7,4,(x,y)=>[25*x,30*y,255,255]);
+  const edit=new Uint8Array(28);
+  edit[9]=edit[10]=edit[16]=255;
+  const source=cut(base,edit), preview=gap(source);
+  assert.equal(preview.mask,source.mask);
+  assert.ok(preview.data.every(v=>v===0));
+  assert.deepEqual(bytes(source,0,0),[50,30,255,255]);
 });
 
-test('fill uses only real context at image edges, including tiny and fully transparent backgrounds', () => {
-  for (const color of [[68,23,209,255],[28,78,66,42],[50,150,250,0]]) {
-    const base = image(9,7,(x,y) => x !== 8 || y !== 6 ? [255,0,0,255] : color);
-    const edit = new Uint8Array(63).fill(255);
-    edit[62] = 0;
-    const patch = fill(base,cut(base,edit));
-    const expected = color[3] ? color : [0,0,0,0];
-    for (let i = 0; i < edit.length; i++) {
-      assert.deepEqual(bytes(patch,i%9,Math.floor(i/9)),edit[i] ? expected : [0,0,0,0]);
-    }
-    edit[62] = 255;
-    const all = fill(base,cut(base,edit));
-    assert.deepEqual(all.data,new Uint8ClampedArray(63*4));
-    assert.ok(all.mask.every(value => value === 1));
-  }
+test('source repair needs visible changes inside the exposed selection, not just the destination', () => {
+  const base=image(8,8,()=>[66,53,12,255]);
+  const edit=new Uint8Array(64), origin=edit.slice();
+  edit[12]=edit[13]=origin[12]=origin[11]=255;
+  const result=structuredClone(base);
+  assert.equal(changed(base,result,edit,origin),false);
+  result.data[11*4]=211;
+  result.data[13*4]=211;
+  assert.equal(changed(base,result,edit,origin),false);
+  result.data.set([0,0,0,0],4*12);
+  assert.equal(changed(base,result,edit,origin),false);
+  result.data.set([5,46,76,255],4*12);
+  assert.equal(changed(base,result,edit,origin),true);
+});
+
+test('cropped repair uses valid samples and checks the surroundings for a fully covered source', () => {
+  const base=image(8,8,()=>[66,53,12,255]);
+  const patch=image(2,2,()=>[66,53,12,255]);
+  const edit=new Uint8Array(64), origin=edit.slice(), light=edit.slice();
+  const coverage=Uint8Array.of(255,0,255,255);
+  const options={box:{x:4,y:2},coverage,light};
+  edit[21]=origin[21]=255;
+  patch.data[4]=200;
+  assert.equal(changed(base,patch,edit,origin,options),false);
+  coverage[1]=255;
+  assert.equal(changed(base,patch,edit,origin,options),true);
+  origin[21]=0;
+  light[29]=255;
+  assert.equal(changed(base,patch,edit,origin,options),false);
+  patch.data[12]=150;
+  assert.equal(changed(base,patch,edit,origin,options),true);
 });

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { prepare, selection, place, changeWeights, resizeGenerated, registration } = require('../js/patch.js');
+const { prepare, selection, place, changeWeights, resizeGenerated, registration, matchGrain } = require('../js/patch.js');
 const { compose } = require('../js/composite.js');
 
 function fixture(width, height) {
@@ -34,6 +34,17 @@ test('optional difference filter keeps strong edits and attenuates mild changes 
   assert.deepEqual(pixel(result,20),pixel(base,20));
   assert.equal(result.outside,0);
   assert.throws(()=>compose(base,candidate,edit,protect,{changeWeights:weights.slice(1)}));
+});
+
+test('move repair includes the surroundings of a tall object without broadening the edit mask', () => {
+  const {base,edit,protect}=fixture(1600,1000);
+  for (let y=40;y<740;y++) edit.fill(255,y*1600+745,y*1600+905);
+  protect[200*1600+766]=255;
+  const normal=prepare(base,edit,protect);
+  const repair=prepare(base,edit,protect,{repair:true});
+  assert.ok(repair.box.width>normal.box.width);
+  assert.equal(repair.box.width,repair.box.height);
+  assert.equal(repair.mask.data.filter((v,i)=>i%4===0 && v).length,160*700-1);
 });
 
 test('small images stay intact, transparent RGBA survives, and references are opaque binary masks', () => {
@@ -188,6 +199,34 @@ test('resize only preserves extra AI detail when the unaffected reference suppor
   edit.fill(0);
   for (let i=3;i<source.data.length;i+=4) source.data[i]=0;
   assert.equal(resizeGenerated(source,returned,edit,resize),smooth);
+});
+
+test('move grain matching is deterministic and limited to covered, opaque, editable pixels', () => {
+  const {base,edit} = fixture(40,32);
+  const patch = fixture(40,32).base;
+  const coverage = new Uint8Array(edit.length).fill(255);
+  for (let i=0;i<edit.length;i++) {
+    const v = 120 + (i%2 ? 8 : -8);
+    base.data.set([v,v,v,255],i*4);
+    patch.data.set([110,120,130,255],i*4);
+  }
+  edit.fill(255,320,640);
+  edit[324]=128;
+  coverage[325]=0;
+  patch.data[326*4+3]=120;
+  const result=matchGrain(base,patch,edit,coverage);
+  assert.deepEqual(result,matchGrain(base,patch,edit,coverage));
+  assert.equal(matchGrain(patch,patch,edit,coverage),patch);
+  let changes=0;
+  for (let i=0;i<edit.length;i++) {
+    const [r,g,b,a] = pixel(result,i);
+    if (edit[i]!==255 || !coverage[i] || i===326) assert.deepEqual(pixel(result,i),pixel(patch,i));
+    else {
+      assert.deepEqual([g-r,b-g,a],[10,10,255]);
+      if (r!==110) changes++;
+    }
+  }
+  assert.ok(changes>250);
 });
 
 test('only subpixel registration jitter across the entire patch can be rounded', () => {

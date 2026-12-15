@@ -128,122 +128,36 @@
     return out.mask.includes(1) ? out : null;
   }
 
-  // Use actual known pixels around the outline, including the edges of holes.
-  // Deterministic reservoir sampling bounds work even for noisy, sparse masks.
-  function border(base, piece) {
-    const { x, y, width:w, height:h, mask } = piece;
-    const samples = [];
-    let count = 0, seed = 127;
-    function take(i,j) {
-      if (i+x < 0 || i+x >= base.width || j+y < 0 || j+y >= base.height) return;
-      count++;
-      seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
-      const s = count <= 512 ? count-1 : Math.floor((seed / 4294967296)*count);
-      if (s < 512) samples[s] = { i, j, p:4*((y+j)*base.width+x+i) };
-    }
-    for (let j = 0, k = 0; j < h; j++) {
-      for (let i = 0; i < w; i++, k++) {
-        if (!mask[k]) continue;
-        if (!i || !mask[k-1]) take(i-1,j);
-        if (i === w-1 || !mask[k+1]) take(i+1,j);
-        if (!j || !mask[k-w]) take(i,j-1);
-        if (j === h-1 || !mask[k+w]) take(i,j+1);
-      }
-    }
-    return samples;
+  // The gap is only a preview. Do not invent a background or send the
+  // transparent placeholder to an image model in place of the original.
+  function gap(piece) {
+    return { ...piece, data:new Uint8ClampedArray(piece.data.length) };
   }
 
-  // Find one coherent texture patch whose edges agree with the surrounding
-  // scene. Neither the donor nor its calibration ring may sample the subject.
-  function donor(base, piece, samples) {
-    const { x, y, width:w, height:h } = piece;
-    const { data, width:W, height:H } = base;
-    let best = 3*52*samples.length, winner = 0;
-    for (let j = -12; j <= 12; j++) {
-      const dy = Math.round(j*(h+1)/6);
-      if (y+dy < 0 || y+dy+h > H) continue;
-      for (let i = -12; i <= 12; i++) {
-        const dx = Math.round(i*(w+1)/6);
-        if (x+dx < 0 || x+dx+w > W || (Math.abs(dx) <= w && Math.abs(dy) <= h)) continue;
-        if ((x && x+dx === 0) || (x+w < W && x+dx+w === W) ||
-            (y && y+dy === 0) || (y+h < H && y+dy+h === H)) continue;
-        const offset = 4*(dy*W+dx);
-        let score = Math.hypot(i,j)*.1*samples.length;
-        for (const { p } of samples) {
-          const q = p+offset;
-          const a = data[p+3]/255, b = data[q+3]/255;
-          score += Math.abs(data[p]*a-data[q]*b) + Math.abs(data[p+1]*a-data[q+1]*b) +
-            Math.abs(data[p+2]*a-data[q+2]*b) + 3*Math.abs(data[p+3]-data[q+3]);
-          if (score >= best) break;
-        }
-        if (score < best) {
-          best = score;
-          winner = offset;
-        }
+  // Reject an unchanged or empty response before adding any grain. If the
+  // placed object covers the entire source, check the surrounding area.
+  function changed(base, patch, edit, origin, {box,coverage,light} = {}) {
+    const { x=0, y=0 } = box || {};
+    const { width, height, data:b } = patch;
+    const a = base.data;
+    let count=0, different=0, surrounding=false;
+    for (let row=0,i=0; row<height; row++) {
+      let p=(row+y)*base.width+x;
+      for (let col=0; col<width; col++,i++,p++) {
+        if (!origin[p] && !light?.[p]) continue;
+        const exposed = origin[p] && edit[p];
+        if (exposed) count++;
+        const j=i*4, k=p*4;
+        if (!b[j+3] || (coverage && !coverage[i])) continue;
+        if (Math.max(Math.abs(a[k]-b[j]),Math.abs(a[k+1]-b[j+1]),
+            Math.abs(a[k+2]-b[j+2]),Math.abs(a[k+3]-b[j+3])) <= 3) continue;
+        if (exposed) different++;
+        else surrounding=true;
       }
     }
-    return winner;
+    return count ? different>=Math.ceil(count*.01) : surrounding;
   }
 
-  // Extend the boundary's low-frequency color correction across a small grid.
-  // If no clean donor fits, interpolate the surrounding colors themselves.
-  function fill(base, piece) {
-    const { x, y, width:w, height:h, mask } = piece;
-    const src = base.data, data = new Uint8ClampedArray(4*w*h);
-    const out = { ...piece, data };
-    const samples = border(base,piece);
-    if (!samples.length) return out; // No context when moving the whole canvas.
-    const offset = donor(base,piece,samples);
-    const lo = [255,255,255,255], hi = [0,0,0,0];
-    for (const sample of samples) {
-      const { p } = sample, q = p+offset;
-      sample.delta = [];
-      for (let c = 0; c < 4; c++) {
-        const value = c === 3 ? src[p+3] : src[p+c]*src[p+3]/255;
-        const from = c === 3 ? src[q+3] : src[q+c]*src[q+3]/255;
-        lo[c] = Math.min(lo[c],value);
-        hi[c] = Math.max(hi[c],value);
-        sample.delta.push(offset ? value-from : value);
-      }
-    }
-    const step = Math.max(1, Math.ceil(Math.max(w,h)/64));
-    const stride = Math.ceil((w-1)/step)+2;
-    const grid = new Float32Array(stride * (Math.ceil((h-1)/step)+2) * 4);
-    for (let j = 0, k = 0; k < grid.length; j+=step) {
-      for (let i = 0; i < stride*step; i+=step, k+=4) {
-        let sum = 0;
-        for (const sample of samples) {
-          const d = (i-sample.i)**2 + (j-sample.j)**2 + 4;
-          const weight = 1/(d*Math.sqrt(d));
-          sum += weight;
-          for (let c = 0; c < 4; c++) grid[k+c] += sample.delta[c]*weight;
-        }
-        for (let c = 0; c < 4; c++) grid[k+c] /= sum;
-      }
-    }
-    for (let j = 0, k = 0; j < h; j++) {
-      const row = Math.floor(j/step), fy = j/step-row;
-      const donorRow = 4*((y+j)*base.width+x)+offset;
-      for (let i = 0; i < w; i++, k++) {
-        if (!mask[k]) continue;
-        const col = Math.floor(i/step), fx = i/step-col;
-        const p = (row*stride + col)*4, q = p+stride*4;
-        const s = donorRow+4*i;
-        let alpha;
-        for (let c = 3; c >= 0; c--) {
-          const top = grid[p+c]*(1-fx) + grid[p+c+4]*fx;
-          const bottom = grid[q+c]*(1-fx) + grid[q+c+4]*fx;
-          const texture = offset ? (c === 3 ? src[s+3] : src[s+c]*src[s+3]/255) : 0;
-          // Limit unrelated colors and alpha that occur only inside the donor.
-          const value = Math.min(hi[c],Math.max(lo[c],texture+top*(1-fy)+bottom*fy));
-          if (c === 3) alpha = value;
-          data[4*k+c] = c === 3 ? alpha : alpha ? 255*value/alpha : 0;
-        }
-      }
-    }
-    return out;
-  }
-
-  root.MoveRaster = { cut, transform, fill };
+  root.MoveRaster = { cut, transform, gap, changed };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.MoveRaster;
 })(globalThis);

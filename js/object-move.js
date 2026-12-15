@@ -8,7 +8,7 @@ class ObjectMove {
     this.generation = generation
     this.callbacks = callbacks
     const $ = id => document.getElementById(id)
-    for (const id of ['moveBox','moveHeading','moveApply','moveRepair','moveReset','moveSource','moveWarning','moveLocal']) this[id] = $(id)
+    for (const id of ['moveBox','moveHeading','moveApply','moveRepair','moveReset','moveSource','moveWarning','moveHint']) this[id] = $(id)
     this.fields = {dx:$('moveX'),dy:$('moveY'),scale:$('moveScale'),angle:$('moveAngle')}
     for (const [key,field] of Object.entries(this.fields)) {
       field.onchange = () => {
@@ -20,15 +20,9 @@ class ObjectMove {
     this.moveApply.onclick = () => callbacks.finish(true)
     this.moveReset.onclick = () => this.set(this.initial)
     this.moveRepair.onclick = () => this.repair(false)
-    this.lighting = $('moveLighting')
     this.lightToggle = $('moveLightToggle')
-    this.lighting.onclick = () => this.repair(true)
     this.lightToggle.onclick = () => {
       this.light = {...this.light,visible:!this.light.visible}
-      this.preview()
-    }
-    this.moveLocal.onclick = () => {
-      this.useAI = !this.useAI
       this.preview()
     }
   }
@@ -44,24 +38,34 @@ class ObjectMove {
       this.block = this.block ? this.block.slice() : new Uint8Array(doc.protect.length)
       for (let i=0; i<this.block.length; i++) if (doc.protect[i]) this.block[i]=255
     }
-    this.local = item ? null : MoveRaster.fill(doc.result,this.source)
     this.repaired = null
-    this.useAI = false
     this.object = item || LayerStack.make('object','移动物体',null,{source:this.source,block:this.block})
-    this.background = item ? null : LayerStack.make('repair','原位修补',this.local)
+    this.gap = item ? null : LayerStack.make('repair','待修补',MoveRaster.gap(this.source))
     this.initial = item?.transform ?? {dx:0,dy:0,scale:1,angle:0}
     this.fields.dx.min = -width; this.fields.dx.max = width
     this.fields.dy.min = -height; this.fields.dy.max = height
     this.moveHeading.textContent = !item ? '智能移动' : adding ? '添加图片' : '调整位置'
     document.getElementById('moveFill').hidden = !!item
-    this.moveRepair.disabled = !window.desktop
     this.view.moving = this
     this.set(this.initial)
   }
   close() {
     this.moveBox.hidden = true
     this.view.moving = this.doc = this.item = this.object = this.source = this.background = this.block = null
-    this.local = this.repaired = this.image = this.light = this.effect = this.lastDrag = null
+    this.gap = this.repaired = this.image = this.light = this.effect = this.lastDrag = null
+  }
+  get needsRepair() {
+    return !this.item && (!this.repaired || Object.keys(this.t).some(k => this.repaired.position[k]!==this.t[k]))
+  }
+  updateRepair() {
+    const pending = this.needsRepair
+    this.moveApply.lastChild.nodeValue = pending ? 'AI 修补并应用' : '应用'
+    this.moveApply.title = pending ? '确认后一次生成原位背景和新位置光影 (Enter)' : '确认位置并保留图层 (Enter)'
+    this.moveRepair.lastChild.nodeValue = pending ? '预览 AI 效果' : '重新生成'
+    this.moveSource.textContent = pending ? '待生成' : '已生成'
+    this.moveHint.textContent = pending ?
+      (this.repaired ? '位置已变化，需重新生成两处效果。' : '棋盘格是待修补区域。确认生成后，AI 将补全原位背景，并融合新位置的边缘和光影。') :
+      '两处效果已生成，应用不会重复请求。调整位置后需要重新生成。'
   }
   set(t) {
     const clamp = (v,min,max) => Math.max(min,Math.min(v,max))
@@ -119,7 +123,8 @@ class ObjectMove {
     }
     const unchanged = Object.keys(t).every(k => t[k]===this.initial[k])
     this.moveApply.disabled = !part || (!this.adding && unchanged)
-    this.lighting.disabled = this.moveApply.disabled || !window.desktop
+    this.moveRepair.disabled = this.moveApply.disabled || !window.desktop
+    this.updateRepair()
     this.moveWarning.textContent = message
     this.moveWarning.hidden = !message
     if (this.adding) {
@@ -129,21 +134,15 @@ class ObjectMove {
       const flattened = LayerStack.render(doc.layers.original,items.filter(l => l.part))
       this.image = this.callbacks.blend(flattened)
     } else {
-      const fill = this.useAI ? this.repaired : this.local
-      this.background = {...this.background,part:fill,name:this.useAI ? '原位修补 · AI' : '原位修补'}
-      this.moveSource.textContent = this.useAI ? 'AI 修补' : '本地修补'
-      this.moveLocal.hidden = !this.repaired
-      this.moveLocal.textContent = this.useAI ? '切换到本地修补' : '切换到 AI 修补'
-      this.effect = this.light && this.light.fill===fill && Object.keys(t).every(k => t[k]===this.light.position[k]) ? this.light : null
+      const previous = this.background
+      this.background = this.needsRepair ? this.gap : this.repaired.background
+      this.effect = this.needsRepair ? null : this.light
       this.lightToggle.hidden = !this.effect
-      this.lightToggle.textContent = this.effect?.visible ? '隐藏光影' : '显示光影'
-      if (this.light && !this.effect && !message) {
-        this.moveWarning.textContent = '位置或修补图已变化，旧光影不再应用。'
-        this.moveWarning.hidden = false
-      }
+      this.lightToggle.textContent = this.effect?.visible ? '隐藏新位置光影' : '显示新位置光影'
+      if (previous!==this.background) this.lastDrag = null
       // For a continuous drag, restore the old footprint and reuse the same
       // full-sized preview buffer. Never write into the document itself.
-      if (view.drag?.type==='move' && this.lastDrag && !unchanged && part && !this.effect) {
+      if (view.drag?.type==='move' && this.lastDrag && !unchanged && part && this.background && !this.effect) {
         const old = this.lastDrag
         for (let row=0; row<old.height; row++) {
           const start = 4*((old.y+row)*view.w+old.x)
@@ -176,33 +175,57 @@ class ObjectMove {
     this.callbacks.stats(this.stats)
     if (this.stats.outside) this.moveApply.disabled = true
   }
-  repair(lighting) {
-    const {protect,protected:locked} = this.doc
+  instructions(box) {
+    const center = p => {
+      const x = Math.round((p.x+p.width/2-box.x)*100/box.width)
+      const y = Math.round((p.y+p.height/2-box.y)*100/box.height)
+      return '（距左 '+x+'%，距顶 '+y+'%）'
+    }
+    return '同一主体正在移动，最终只保留新位置的一个主体。' +
+      '彻底移除白色实心选区覆盖的旧主体'+center(this.source)+'和它的残影，按两侧轮廓逐层接续被遮挡的背景，不要复制邻近物体或建筑。' +
+      '保留新位置'+center(this.object.part)+'已放好的主体，只在它周围和下方的白色区域衔接边缘，根据落点环境补足支撑和自然接触阴影或水面倒影，让主体不悬空。' +
+      '保持原画的构图、透视、光照、笔触和纹理。'
+  }
+  repair(apply) {
+    if (!window.desktop) return this.callbacks.error('请在桌面版使用 AI 智能移动。')
+    if (this.moveApply.disabled || this.item) return
+    const {protect,protected:locked,result,edit:selected} = this.doc
     try {
-      const base = lighting ? LayerStack.render(this.doc.result,[this.background,this.object]) : this.doc.result
-      const edit = lighting ? LayerStack.lighting(base,this.source,this.object.part,protect) : this.doc.edit
-      const direction = [(this.t.dx>0?'右':'左'),(this.t.dy>0?'下':'上')]
-      const where = Math.abs(this.t.dx)>Math.abs(this.t.dy) ? direction[0] : direction[1]
-      const prompt = (this.t.dx || this.t.dy ? '物体已向'+where+'移动。清除旧位置残留的阴影或倒影。' : '') +
-        '在主体新位置周围延续原画的纹理与光照，按环境补出自然的接触阴影，水面补倒影。保留主体外形和色彩，不新增物体。'
-      this.generation.open({base,edit,protect,protected:locked},{repair:true,lighting,prompt,install:(generated,t) => {
-        const {source,patch,region,box} = generated
-        const match = EditPatch.registration(t,box)
-        const warped = match?.ok ? Imaging.transform(patch,match) : {image:patch,coverage:null}
-        const corrected = EditPatch.matchColor(source,warped.image,region,warped.coverage)
-        const placed = EditPatch.place(base,corrected,box,warped.coverage)
-        if (lighting) {
-          const mixed = ImageComposite.compose(base,placed,edit,protect,{feather:3})
-          const part = MoveRaster.cut(new ImageData(mixed.data,base.width,base.height),edit,protect)
-          this.light = LayerStack.make('light','环境光影 · AI',part,{
-            position:this.t,owner:this.object.id,fill:this.background.part
-          })
-        } else {
-          this.repaired = MoveRaster.cut(placed,edit,protect)
-          this.useAI = true
+      // Show the model the source to erase and the exact new placement.
+      // The drag preview's transparent placeholder is never uploaded.
+      const base = LayerStack.render(result,[this.object])
+      const {edit,origin,light,feather} = LayerStack.moveMasks(base,this.source,this.object.part,protect)
+      const request = {base,edit,protect,protected:locked}
+      this.generation.open(request,{
+        repair:true,prompt:box => this.instructions(box),
+        apply:apply ? () => this.callbacks.finish(true) : null,
+        install:(generated,t) => {
+          const {source,patch,region,box} = generated
+          const match = EditPatch.registration(t,box)
+          const warped = match?.ok ? Imaging.transform(patch,match) : {image:patch,coverage:null}
+          const corrected = EditPatch.matchColor(source,warped.image,region,warped.coverage)
+          if (!MoveRaster.changed(base,corrected,selected,origin,{box,coverage:warped.coverage,light})) {
+            throw new Error('没有检测到有效修补，移动已保留。请调整描述后重试。')
+          }
+          const textured = EditPatch.matchGrain(source,corrected,region,warped.coverage)
+          const restored = EditPatch.place(base,textured,box,warped.coverage)
+          const blend = LayerStack.contactBlend(edit,this.object.part,base.width,feather)
+          const mixed = ImageComposite.compose(base,restored,blend,protect,{feather})
+          // Never feather the old object back into its own hole. The blend
+          // belongs to the extra context ring and the new contact shadow.
+          for (let p=0;p<origin.length;p++) {
+            if (!origin[p] || !selected[p]) continue
+            for (let i=4*p; i<4*p+4; i++) mixed.data[i]=restored.data[i]
+          }
+          const image = new ImageData(mixed.data,base.width,base.height)
+          const fill = MoveRaster.cut(image,origin,protect)
+          const shade = MoveRaster.cut(image,light,protect)
+          const background = fill && LayerStack.make('repair','原位修补 · AI',fill)
+          this.repaired = {background,position:this.t}
+          this.light = shade && LayerStack.make('light','新位置光影 · AI',shade,{owner:this.object.id})
+          this.preview()
         }
-        this.preview()
-      }})
+      })
     } catch (err) { this.callbacks.error(err.message) }
   }
 }
