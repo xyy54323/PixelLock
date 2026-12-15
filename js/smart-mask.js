@@ -180,6 +180,57 @@
     return result;
   }
 
-  root.SmartMask = { gesture, expand, recoverOutline };
+  // Store only the occupied rectangle of each object at one bit per pixel.
+  // Repeated full-image clicks must not retain a full RGBA crop per object.
+  function pack(mask, crop) {
+    const {width:w, height:h} = crop;
+    let left = w, right = 0, top = h, bottom = 0;
+    for (let y = 0; y < h; y++) {
+      const start = y*w;
+      let x = 0, end = w;
+      while (x < w && !mask[start+x]) x++;
+      if (x === w) continue;
+      while (!mask[start+end-1]) end--;
+      left = Math.min(left,x);
+      right = Math.max(right,end);
+      top = Math.min(top,y);
+      bottom = y+1;
+    }
+    if (!bottom) return null;
+    const width = right-left, height = bottom-top;
+    const bits = new Uint8Array(Math.ceil(width*height/8));
+    for (let y = top, i = 0; y < bottom; y++) {
+      for (let p = y*w+left; p < y*w+right; p++, i++) {
+        if (mask[p]) bits[i >> 3] |= 1 << (i & 7);
+      }
+    }
+    return {x:crop.x+left, y:crop.y+top, width, height, bits};
+  }
+
+  // Expand the union once, leaving previously committed edits untouched.
+  function union(parts, base, radius) {
+    let left = base.width, top = base.height, right = 0, bottom = 0;
+    for (const part of parts) {
+      left = Math.min(left,part.x);
+      top = Math.min(top,part.y);
+      right = Math.max(right,part.x+part.width);
+      bottom = Math.max(bottom,part.y+part.height);
+    }
+    if (!bottom) return null;
+    const x = Math.max(0,left-radius), y = Math.max(0,top-radius);
+    const width = Math.min(base.width,right+radius)-x, height = Math.min(base.height,bottom+radius)-y;
+    const mask = new Uint8Array(width*height);
+    for (const part of parts) {
+      for (let row = 0, i = 0; row < part.height; row++) {
+        const start = (row+part.y-y)*width+part.x-x;
+        for (let p = start; p < start+part.width; p++, i++) {
+          if (part.bits[i >> 3] & (1 << (i & 7))) mask[p] = 255;
+        }
+      }
+    }
+    return {box:{x,y,width,height},mask:radius ? expand(mask,width,height,radius) : mask};
+  }
+
+  root.SmartMask = { gesture, expand, recoverOutline, pack, union };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.SmartMask;
 })(globalThis);

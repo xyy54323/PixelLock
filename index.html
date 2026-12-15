@@ -63,11 +63,6 @@
         <button data-view="diff" title="高亮合成图中实际改变的像素">差异</button>
       </div>
       <button id="overlay" class="subtle" data-icon="eye" title="显示或隐藏蒙版" aria-pressed="false">蒙版<kbd aria-hidden="true"></kbd></button>
-      <div id="smartModes" class="switch" role="group" aria-label="与已有选区合并">
-        <button data-merge="replace" aria-pressed="true">新选区</button>
-        <button data-merge="add" aria-pressed="false" title="保留已有选区，加入识别结果">添加</button>
-        <button data-merge="subtract" aria-pressed="false" title="从已有选区中移除识别结果">减去</button>
-      </div>
       <button id="smartExit" class="subtle" title="退出智能选择">退出</button>
       <div class="switch" id="boardTools" role="group" aria-label="草稿工具">
         <button id="boardPen" data-icon="pencil" aria-pressed="true" title="选择画笔" aria-haspopup="menu" aria-controls="brushTypes" aria-expanded="false"><span id="brushName">圆笔</span></button>
@@ -116,7 +111,7 @@
         <button class="primary" id="smartApply" title="应用选区 (Enter)" disabled>应用选区</button>
       </div>
       <div class="smartTips">
-        <div>左键补选，右键排除。重新圈选可更换目标。</div>
+        <div>左键连续选取多个物体，右键排除误选的部分。</div>
         <div>深色轮廓会自动补选。若仍有漏边，可增加扩边。</div>
       </div>
     </section>

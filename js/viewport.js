@@ -117,13 +117,13 @@ class Viewport {
       let src = (y + j) * this.w + x
       if (preview) {
         // Preview a local segmentation without modifying either history layer.
-        const { box, mask, mode } = preview
+        const { box, mask } = preview
         const row = y + j - box.y
         const inside = row >= 0 && row < box.height
         for (let i = 0; i < width; i++, src++) {
           const col = x + i - box.x
           const hit = inside && col >= 0 && col < box.width && mask[row * box.width + col]
-          const selected = hit ? mode !== 'subtract' : mode !== 'replace' && edit[src]
+          const selected = hit || edit[src]
           const p = row * box.width + col
           const edge = selected && hit && (!col || !row || col === box.width-1 || row === box.height-1 ||
             !mask[p-1] || !mask[p+1] || !mask[p-box.width] || !mask[p+box.width])
@@ -269,7 +269,6 @@ class Viewport {
     if (type === 'smart') {
       this.drag.points = []
       this.drag.alt = e.button === 2 || e.altKey
-      this.drag.shift = e.shiftKey
       this.smartPath.setAttribute('viewBox', '0 0 ' + this.w + ' ' + this.h)
       for (const line of this.smartPath.children) line.points.clear()
       this.smartPath.removeAttribute('hidden')
@@ -345,7 +344,7 @@ class Viewport {
     if (d.type === 'smart') {
       this.smartPath.setAttribute('hidden', '')
       this.refreshCursor()
-      this.callbacks.smartGesture(d.points, { alt:d.alt || e.altKey, shift:d.shift || e.shiftKey, zoom:this.z })
+      this.callbacks.smartGesture(d.points, { alt:d.alt || e.altKey, zoom:this.z })
       return
     }
     if (d.type === 'rect') this.doc.history.rect(d.start.x, d.start.y, d.last.x, d.last.y)

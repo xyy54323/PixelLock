@@ -61,13 +61,12 @@ main {position:relative;display:grid;grid-template-rows:62px minmax(0,1fr) 48px;
 .toolbar :is(#overlay,#boardDone), footer>*:last-child {justify-self:end}
 body:not(.drawingBoard) :is(#boardPanel,#boardTools,#boardDone),
 .drawingBoard :is(.toolbar .switch:not(#boardTools),#overlay,aside section:not(#boardPanel,.verify)),
-body:not(.smartSelecting) :is(#smartPanel,#smartModes,#smartExit),
-.smartSelecting :is(.toolbar .switch:not(#smartModes),#overlay,aside section:not(#smartPanel)) {display:none}
+body:not(.smartSelecting) :is(#smartPanel,#smartExit),
+.smartSelecting :is(.toolbar .switch,#overlay,aside section:not(#smartPanel)) {display:none}
 #smartPath {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none}
 #smartPath polyline {stroke:#0a1419;stroke-width:3px;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
 #smartPath polyline+polyline {stroke:#edffd5;stroke-width:1.6px;stroke-dasharray:5 5}
-#smartExit {justify-self:end}
-#smartModes button[aria-pressed=true] {color:var(--accent);background:#c2f57014}
+#smartExit {grid-column:3;justify-self:end}
 #smartPanel .heading span {display:flex;align-items:center;gap:5px;color:var(--muted);font-size:12px}
 #smartPanel .heading svg {width:14px;height:14px}
 #smartPanel p {min-height:44px;font-size:13px;line-height:1.7;color:#d8dce3;margin:12px 0 18px}

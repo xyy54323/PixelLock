@@ -1,5 +1,7 @@
 'use strict'
 
+const smartHint = '点击物体，沿轮廓粗圈，或在物体上划一笔。'
+
 class SmartSelection {
   constructor(view, onApply, onExit, onState) {
     this.view = view
@@ -7,43 +9,78 @@ class SmartSelection {
     this.onExit = onExit
     this.onState = onState
     this.serial = 0
-    this.mode = 'replace'
+    this.steps = []
+    this.cursor = 0
+    this.queue = []
     this.status = document.getElementById('smartStatus')
     this.expand = document.getElementById('smartExpand')
     this.confirm = document.getElementById('smartApply')
     this.cancel = document.getElementById('smartCancel')
-    this.modes = document.querySelectorAll('#smartModes button')
-    for (const button of this.modes) button.onclick = () => this.setMode(button.dataset.merge)
     this.confirm.onclick = () => this.apply()
     this.cancel.onclick = () => this.reset()
     document.getElementById('smartExit').onclick = () => this.onExit()
   }
 
-  get pending() { return this.working || !!this.session }
+  get pending() { return this.working || !!this.cursor }
+  get hasHistory() { return this.working || !!this.steps.length }
+  get canUndo() { return this.pending }
+  get canRedo() { return !this.working && this.cursor < this.steps.length }
 
   update(state, text) {
     this.working = state === 'busy'
     this.status.dataset.state = state
     this.status.textContent = text
     this.confirm.disabled = this.working || !this.view.smartPreview
-    this.cancel.disabled = !this.pending
+    this.cancel.disabled = !this.hasHistory
     this.onState()
   }
 
   reset(repaint = true) {
     this.serial++
-    this.session = this.view.smartPreview = null
-    this.update('idle','点击物体，沿轮廓粗圈，或在物体上划一笔。')
+    this.steps.length = this.queue.length = this.cursor = 0
+    this.view.smartPreview = null
+    this.update('idle',smartHint)
     if (repaint) this.view.paint()
   }
 
-  setMode(mode) {
-    this.mode = mode
-    for (const b of this.modes) b.setAttribute('aria-pressed',b.dataset.merge === mode)
-    if (this.view.smartPreview) {
-      this.view.smartPreview.mode = mode
-      this.view.tint()
+  step(action) {
+    if (action === 'undo' && this.canUndo) {
+      if (this.queue.length) {
+        this.queue.pop()
+        return
+      }
+      if (this.working) this.serial++
+      else this.cursor--
+    } else if (action === 'redo' && this.canRedo) this.cursor++
+    else return
+    this.preview(true)
+  }
+
+  // Each positive gesture owns an independent object. A negative prompt
+  // revises just that object, so undo can recover its previous shape.
+  objects() {
+    const objects = new Map()
+    for (let i = 0; i < this.cursor; i++) {
+      const step = this.steps[i]
+      objects.set(step.id,step)
     }
+    return [...objects.values()]
+  }
+
+  target(point) {
+    const objects = this.objects().reverse()
+    const x = Math.floor(point.x), y = Math.floor(point.y)
+    let nearest, distance = Infinity
+    for (const item of objects) {
+      const {part} = item
+      const dx = x-part.x, dy = y-part.y
+      const i = dy*part.width+dx
+      if (dx >= 0 && dy >= 0 && dx < part.width && dy < part.height &&
+          (part.bits[i >> 3] & (1 << (i & 7)))) return item
+      const gap = Math.hypot(Math.max(0,-dx,dx-part.width+1),Math.max(0,-dy,dy-part.height+1))
+      if (gap < distance) { nearest = item; distance = gap }
+    }
+    return nearest
   }
 
   // Keep the contour of a small object at high resolution. A lasso acts as
@@ -83,74 +120,88 @@ class SmartSelection {
   }
 
   preview(fresh = false) {
-    if (!this.session) return
-    const {crop,raw} = this.session
-    const radius = +this.expand.value
-    const mask = radius ? SmartMask.expand(raw,crop.width,crop.height,radius) : raw
     const doc = this.view.doc
-    let count = 0
-    for (let y = 0, i = 0; y < crop.height; y++) {
-      let pixel = (y+crop.y)*doc.base.width+crop.x
-      for (let x = 0; x < crop.width; x++, pixel++, i++) {
-        if (mask[i] && !doc.protect[pixel]) count++
-      }
-    }
-    this.view.smartPreview = {box:crop,mask,mode:this.mode}
+    const parts = this.objects().map(step => step.part)
+    this.view.smartPreview = SmartMask.union(parts,doc.base,+this.expand.value)
     this.view.overlay = true
     this.view.paint()
-    if (fresh || !this.working) this.update('ready','已识别 ' + count.toLocaleString('zh-CN') + ' 像素。按 Enter 应用。')
+    if (!fresh && this.working) return
+    if (!this.view.smartPreview) return this.update('idle',smartHint)
+    const {box,mask} = this.view.smartPreview
+    let count = doc.stats.selected
+    for (let y = 0, i = 0; y < box.height; y++) {
+      let pixel = (y+box.y)*doc.base.width+box.x
+      for (let x = 0; x < box.width; x++, pixel++, i++) {
+        if (mask[i] && !doc.edit[pixel] && !doc.protect[pixel]) count++
+      }
+    }
+    this.update('ready','已选 ' + count.toLocaleString('zh-CN') + ' 像素。可继续选，按 Enter 应用。')
   }
 
-  async gesture(path,{alt,shift,zoom}) {
-    const view = this.view, doc = view.doc
-    const serial = ++this.serial
-    const previous = this.session
-    const gesture = SmartMask.gesture(path,zoom)
-    const refine = previous && gesture.kind !== 'lasso'
-    if (!refine && (alt || shift)) this.setMode(alt ? 'subtract' : 'add')
-    const box = refine ? previous.box : gesture.box
+  // Serialize rapid clicks instead of letting a later request discard an
+  // unfinished selection. Reset invalidates this batch, including late replies.
+  async gesture(path,{alt,zoom}) {
+    this.queue.push({gesture:SmartMask.gesture(path,zoom),alt})
+    if (this.working) return
+    const serial = this.serial
+    while (this.queue.length) {
+      const {gesture,alt} = this.queue.shift()
+      this.update('busy',alt ? '正在调整选区…' : '正在本机识别物体…')
+      try {
+        const step = await this.identify(gesture,alt,serial)
+        if (serial !== this.serial) return
+        this.steps.length = this.cursor
+        this.steps.push(step)
+        this.cursor++
+        this.preview(!this.queue.length)
+      } catch (error) {
+        if (serial !== this.serial) return
+        this.update('error',error.message)
+      }
+    }
+  }
+
+  async identify(gesture,exclude,serial) {
+    const doc = this.view.doc
+    const previous = exclude && this.target(gesture.points[0])
+    if (exclude && !previous) throw new Error('先用左键选取物体，再右键排除误选部分。')
+    const box = previous ? previous.box : gesture.box
     const points = [
-      ...(refine ? previous.points : []),
-      ...gesture.points.map(p => ({...p,positive:!(refine && alt)}))
+      ...(previous ? previous.points : []),
+      ...gesture.points.map(p => ({...p,positive:!exclude}))
     ]
-    if (points.length > 64) return this.update('error','标记过多，请重新圈选目标。')
-    let crop = refine ? previous.crop : this.crop(doc.base,box)
+    if (points.length > 64) throw new Error('标记过多，请撤销部分标记再试。')
+    let crop = previous ? previous.crop : this.crop(doc.base,box)
     if (points.some(p => p.x < crop.x || p.y < crop.y || p.x >= crop.x+crop.width || p.y >= crop.y+crop.height)) {
       crop = this.crop(doc.base,null)
     }
-    this.update('busy',refine ? '正在调整选区…' : '正在本机识别物体…')
-    try {
-      if (!window.desktop?.segment) throw new Error('请在 Windows 版中使用智能选择。')
-      const image = refine && crop === previous.crop ? previous.image : this.prepare(doc.base,crop)
-      const sx = image.width/crop.width, sy = image.height/crop.height
-      const scalePoint = p => ({x:(p.x-crop.x)*sx,y:(p.y-crop.y)*sy})
-      const result = await window.desktop.segment({
-        ...image,points:points.map(p => ({...scalePoint(p),positive:p.positive})),
-        box:box && {...scalePoint(box),width:box.width*sx,height:box.height*sy}
-      })
-      if (serial !== this.serial || doc !== view.doc || view.tool !== 'smart') return
-      if (!result?.ok) throw new Error(result?.error || '未识别到物体，请重新圈选。')
-      const original = this.restore(result,crop)
-      const radius = Math.max(6,Math.min(8,Math.ceil(4 / Math.min(sx,sy))))
-      const raw = SmartMask.recoverOutline(original,doc.base,crop,doc.protect,radius)
-      // Never let the extension of a fully protected object select its background.
-      if (!raw.some((value,i) => value && !doc.protect[(crop.y+Math.floor(i/crop.width))*doc.base.width+crop.x+i%crop.width])) {
-        throw new Error('没有可选的像素，请检查保护区或重新圈选。')
-      }
-      this.session = {crop,box,points,image,raw}
-      this.preview(true)
-    } catch (error) {
-      if (serial === this.serial) this.update('error',error.message)
+    if (!window.desktop?.segment) throw new Error('请在 Windows 版中使用智能选择。')
+    const image = this.prepare(doc.base,crop)
+    const sx = image.width/crop.width, sy = image.height/crop.height
+    const scalePoint = p => ({x:(p.x-crop.x)*sx,y:(p.y-crop.y)*sy})
+    const result = await window.desktop.segment({
+      ...image,points:points.map(p => ({...scalePoint(p),positive:p.positive})),
+      box:box && {...scalePoint(box),width:box.width*sx,height:box.height*sy}
+    })
+    if (serial !== this.serial) return
+    if (!result?.ok) throw new Error(result?.error || '未识别到物体，请重新圈选。')
+    const original = this.restore(result,crop)
+    const radius = Math.max(6,Math.min(8,Math.ceil(4 / Math.min(sx,sy))))
+    const raw = SmartMask.recoverOutline(original,doc.base,crop,doc.protect,radius)
+    // Never let the extension of a fully protected object select its background.
+    if (!raw.some((value,i) => value && !doc.protect[(crop.y+Math.floor(i/crop.width))*doc.base.width+crop.x+i%crop.width])) {
+      throw new Error('没有可选的像素，请检查保护区或重新圈选。')
     }
+    return {id:previous ? previous.id : this.cursor,crop,box,points,part:SmartMask.pack(raw,crop)}
   }
 
   apply() {
     if (this.confirm.disabled || this.view.drag || this.view.tool !== 'smart') return
-    const {mask,box,mode} = this.view.smartPreview
+    const {mask,box} = this.view.smartPreview
     const history = this.view.doc.history
     history.begin()
     try {
-      history.applyMask(mask,box,mode)
+      history.applyMask(mask,box)
       const changed = history.commit()
       this.onApply(changed)
     } catch (error) {

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const MaskHistory = require('../js/masks.js');
-const { gesture, expand, recoverOutline } = require('../js/smart-mask.js');
+const { gesture, expand, recoverOutline, pack, union } = require('../js/smart-mask.js');
 
 const path = (...coordinates) => coordinates.map(([x, y]) => ({ x, y }));
 
@@ -40,6 +40,33 @@ test('strokes use equal path distances, ignore pauses, and stay within the promp
   const long = gesture(path([0,0],[700,0]));
   assert.equal(long.points.length, 8);
   assert.deepEqual(long.points.map(p => p.x), [0,100,200,300,400,500,600,700]);
+});
+
+test('smart objects keep their original positions, overlap once and expand together', () => {
+  const base = {width:20,height:12};
+  const first = {x:0,y:1,width:12,height:10};
+  const second = {x:5,y:3,width:15,height:9};
+  const input = (crop,indices) => {
+    const mask = new Uint8Array(crop.width*crop.height);
+    for (const p of indices) mask[p] = 255;
+    return pack(mask,crop);
+  };
+  const a = input(first,[0,4,9,17,29,41,53,65,77,89,101]);
+  const b = input(second,[0,7,16,64,111,134]);
+  assert.equal(a.bits.length,Math.ceil(10*9/8));
+  assert.equal(input(first,[]),null);
+  assert.equal(union([],base,0),null);
+  const expected = new Uint8Array(240);
+  for (const i of [20,24,29,45,65,85,105,125,145,165,185,72,86,149,211,239]) expected[i]=255;
+  for (const radius of [0,1,6,24]) {
+    const combined = union([a,b,a],base,radius);
+    const edit = new Uint8Array(240), protect = new Uint8Array(240);
+    const history = new MaskHistory(20,12,edit,protect);
+    history.begin();
+    history.applyMask(combined.mask,combined.box);
+    history.commit();
+    assert.deepEqual(edit,expand(expected,20,12,radius));
+  }
 });
 
 test('dark edge repair follows the source contour without filling the surrounding light gap', () => {

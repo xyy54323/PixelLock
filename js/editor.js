@@ -11,7 +11,9 @@
     setTool('edit')
     if (changed) masksChanged()
     else notify('选区没有变化')
-  }, () => setTool('edit'), () => { if (doc?.stats) grade(doc.stats) })
+  }, () => setTool('edit'), () => {
+    if (doc?.stats) { grade(doc.stats); updateHistory() }
+  })
   const brushes = new BrushPicker(() => boardPen(false))
   const generation = new Generation(installGenerated, notify)
   const shortcuts = generation.settings.shortcuts
@@ -95,14 +97,15 @@
   }
   function updateHistory() {
     const board = view.tool === 'board'
-    const history = board ? doc.board : doc.history
+    const preview = view.tool === 'smart' && smart.hasHistory
+    const history = board ? doc.board : preview ? smart : doc.history
     $('undo').disabled = !history.canUndo
     $('redo').disabled = !history.canRedo
     $('boardClear').disabled = !doc.board?.hasInk
     $('boardTool').classList.toggle('hasInk', !!doc.board?.hasInk)
     $('boardTool').title = shortcuts.title('board',doc.board?.hasInk ? '继续绘制本轮草稿' : '在修改区内画彩色草稿')
     for (const [id,label] of [['undo','撤销'],['redo','重做']]) {
-      const text = label + (board ? '草稿' : '蒙版')
+      const text = label + (board ? '草稿' : preview ? '智能选择' : '蒙版')
       $(id).setAttribute('aria-label', text)
       $(id).title = shortcuts.title(id,text)
     }
@@ -140,11 +143,7 @@
       doc.board ??= new SketchBoard(doc)
       boardPen(false)
     }
-    if (leavingSmart) smart.reset(false)
-    if (tool === 'smart' && view.tool !== 'smart') {
-      smart.setMode('replace')
-      smart.reset(false)
-    }
+    if (leavingSmart || (tool === 'smart' && view.tool !== 'smart')) smart.reset(false)
     view.tool = tool
     document.body.classList.toggle('smartSelecting', tool === 'smart')
     document.body.classList.toggle('drawingBoard', tool === 'board')
@@ -244,9 +243,9 @@
   }
   function command(name) {
     if (busy || view.drag) return
-    if (view.tool === 'smart' && smart.pending) {
+    if (view.tool === 'smart' && smart.hasHistory) {
+      if (name === 'undo' || name === 'redo') return smart.step(name)
       smart.reset()
-      if (name === 'undo' || name === 'redo') return
     }
     if (view.tool === 'board') {
       if (name !== 'all' && doc.board[name]()) {
