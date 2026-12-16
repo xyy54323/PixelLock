@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#181a1e">
   <title>叠像</title>
   <link rel="stylesheet" href="mobile.css">
+  <link rel="stylesheet" href="layer-panel.css">
   <script defer src="../js/icons.js"></script>
   <script defer src="../js/blend-help.js"></script>
   <script defer src="../js/masks.js"></script>
@@ -18,6 +19,11 @@
   <script defer src="bridge.js"></script>
   <script defer src="touch.js"></script>
   <script defer src="../js/board.js"></script>
+  <script defer src="../js/smart-mask.js"></script>
+  <script defer src="../js/move-raster.js"></script>
+  <script defer src="../js/layers.js"></script>
+  <script defer src="../js/object-move.js"></script>
+  <script defer src="layer-panel.js"></script>
   <script defer src="../js/brush-picker.js"></script>
   <script defer src="paint.js"></script>
   <script defer src="app.js"></script>
@@ -26,9 +32,11 @@
   <header>
     <div class="brand"><img src="../assets/mark.svg" alt="">叠像</div>
     <span class="grow"></span>
-    <button id="open" data-icon="folder">打开</button>
+    <button id="open" data-icon="folder" aria-label="打开图片">打开</button>
+    <button id="layersToggle" data-icon="layers" aria-label="图层" aria-haspopup="dialog" aria-controls="layerPanel">图层</button>
     <button id="apiSettings" data-icon="tune" aria-label="API 设置">API</button>
-    <button class="outline" data-icon="download" id="save" disabled>保存</button>
+    <button class="outline" data-icon="download" id="save" aria-label="保存" disabled>保存</button>
+    <input id="layerFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
     <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
   </header>
   <main>
@@ -42,14 +50,21 @@
         <canvas id="image" aria-label="编辑图片"></canvas>
         <canvas id="mask" aria-label="修改和保护蒙版"></canvas>
         <div id="rectangle" hidden></div>
+        <div id="moveBox" hidden>
+          <i data-handle="nw"></i><i data-handle="ne"></i>
+          <i data-handle="sw"></i><i data-handle="se"></i><i data-handle="turn"></i>
+        </div>
       </div>
       <div id="cursor" hidden></div>
+      <div id="moveWarning" role="status" hidden></div>
       <div id="peekLabel" hidden>本轮原图</div>
     </div>
     <div id="actions" class="row">
       <button id="undo" class="icon" aria-label="撤销" data-icon="undo" disabled></button>
       <button id="redo" class="icon" aria-label="重做" data-icon="redo" disabled></button>
       <button id="clear" disabled>清空</button>
+      <strong id="moveHeading"></strong>
+      <button id="moveReset">重置</button>
       <span id="status" role="status"></span>
       <button id="backRound" data-icon="undo" hidden>上轮</button>
       <button id="overlay" data-icon="eye" aria-pressed="true">蒙版</button>
@@ -61,9 +76,28 @@
       <button data-tool="protect" data-icon="shield">保护</button>
       <button data-tool="erase" data-icon="erase">擦除</button>
       <button data-tool="rect" data-icon="rect">框选</button>
+      <button id="moveTool" data-icon="move">移动</button>
       <button data-tool="board" id="boardTool" data-icon="pencil">画板</button>
-      <button data-tool="pan" data-icon="hand">移动</button>
+      <button data-tool="pan" data-icon="hand">抓手</button>
     </nav>
+    <div id="movePanel" role="group" aria-labelledby="moveHeading">
+      <div class="moveFields">
+        <label>水平 px<input type="number" id="moveX" step="1"></label>
+        <label>垂直 px<input type="number" id="moveY" step="1"></label>
+        <label>缩放 %<input type="number" id="moveScale" min="1" max="800" step="0.01"></label>
+        <label>旋转 °<input type="number" id="moveAngle" min="-180" max="180" step="0.1"></label>
+      </div>
+      <div id="moveFill" class="row">
+        <span id="moveSource"></span>
+        <button id="moveLightToggle" hidden></button>
+        <button id="moveRepair" data-icon="spark" aria-describedby="moveHint">预览 AI 效果</button>
+        <span id="moveHint" hidden></span>
+      </div>
+      <div class="row moveActions">
+        <button id="moveCancel" class="outline">取消</button>
+        <button id="moveApply" class="primary">应用</button>
+      </div>
+    </div>
     <div id="boardTools" class="row" role="group" aria-label="画板工具" hidden>
       <button id="boardPen" class="icon" aria-label="选择画笔" data-icon="pencil" aria-pressed="true" aria-haspopup="dialog" aria-controls="brushDialog"></button>
       <button id="boardErase" class="icon" aria-label="橡皮" data-icon="erase" aria-pressed="false"></button>
@@ -92,6 +126,44 @@
     </div>
   </footer>
 
+  <dialog id="layerPanel" aria-label="图层">
+    <div class="row layerHeading">
+      <h2 data-icon="layers">图层 <span id="layerCount"></span></h2>
+      <div class="grow"></div>
+      <button class="icon" id="layerUndo" data-icon="undo" aria-label="撤销"></button>
+      <button class="icon" id="layerRedo" data-icon="redo" aria-label="重做"></button>
+      <button class="icon" id="closeLayers" data-icon="close" aria-label="关闭图层" autofocus></button>
+    </div>
+    <div class="row layerAdd">
+      <button class="primary" id="newLayer" data-icon="plus">新建图层</button>
+      <button class="outline" id="addLayer" data-icon="picture">添加图片</button>
+    </div>
+    <div id="layerList"></div>
+    <div class="layerSettings">
+      <div class="row layerSlider">
+        <label for="layerOpacity">不透明度</label>
+        <input type="range" id="layerOpacity" min="0" max="100">
+        <output for="layerOpacity" id="layerPercent"></output>
+      </div>
+      <div class="layerActions">
+        <button id="layerUp" data-icon="up">上移</button>
+        <button id="layerDown" data-icon="down">下移</button>
+        <button id="layerCopy" data-icon="copy">复制</button>
+        <button id="layerRename" data-icon="pencil">重命名</button>
+        <button id="layerDelete" data-icon="trash">删除</button>
+      </div>
+      <div class="row layerEdit">
+        <button class="outline" id="layerDraw" data-icon="brush">绘制</button>
+        <button class="outline" id="layerMove" data-icon="move">移动</button>
+      </div>
+    </div>
+    <template id="layerRow">
+      <div class="layerRow">
+        <button class="icon" data-layer-action="toggle" data-icon="eye"></button>
+        <button data-layer-action="select"><canvas width="108" height="84"></canvas><span></span><small></small></button>
+      </div>
+    </template>
+  </dialog>
   <dialog id="brushDialog" aria-labelledby="brushTitle">
     <div class="heading"><h2 id="brushTitle">选择画笔</h2><button class="icon" id="closeBrush" data-icon="close" aria-label="关闭"></button></div>
     <div id="brushTypes"></div>

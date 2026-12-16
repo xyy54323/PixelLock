@@ -305,6 +305,9 @@ final class ApiClient {
         if (photo.dimensions != mask.dimensions) throw new Problem("原图裁剪与蒙版尺寸不匹配。");
         if (input.has("sketch") && !(input.opt("sketch") instanceof Boolean)) throw new Problem("草稿类型无效，请重新绘制。");
         boolean sketch = Boolean.TRUE.equals(input.opt("sketch"));
+        boolean move = Boolean.TRUE.equals(input.opt("move"));
+        if ((input.has("move") && !(input.opt("move") instanceof Boolean)) || (move && (sketch || input.has("reference"))))
+            throw new Problem("智能移动请求无效，请重新选择移动区域。");
         Upload reference = input.has("reference") ? new Upload(input.opt("reference"), sketch ? "草稿" : "参考图", json) : null;
         if (sketch && (reference == null || reference.dimensions != photo.dimensions))
             throw new Problem("草稿应与原图裁剪尺寸一致，请重新绘制。");
@@ -313,11 +316,11 @@ final class ApiClient {
         List<byte[]> parts;
         if (json) {
             target.setRequestProperty("Content-Type", "application/json");
-            parts = generation(input.optJSONObject("selection"), model, prompt, photo.bytes, mask.bytes, extra, sketch);
+            parts = generation(input.optJSONObject("selection"), model, prompt, photo.bytes, mask.bytes, extra, sketch, move);
         } else {
             String boundary = "PixelLock-" + UUID.randomUUID();
             target.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
-            parts = edits(boundary, model, prompt, photo.bytes, mask.bytes, extra, sketch);
+            parts = edits(boundary, model, prompt, photo.bytes, mask.bytes, extra, sketch, move);
         }
         // Avoid a second copy of the uploaded PNGs and do not follow auth redirects.
         int length = 0;
@@ -334,11 +337,12 @@ final class ApiClient {
     }
 
     private static List<byte[]> edits(String boundary, String model, String prompt, byte[] image, byte[] mask,
-                                      byte[] reference, boolean sketch) {
+                                      byte[] reference, boolean sketch, boolean move) {
         String label = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"";
         String instruction;
         if (reference == null) {
-            instruction = "Edit only the transparent part of the mask. Keep details that do not need changing. " +
+            instruction = "Edit only the transparent part of the mask. Keep details that do not need changing. ";
+            if (!move) instruction +=
                     "When removing an object, restore the background behind it, including its shadow or reflection. " +
                     "Continue features across both edges using nearby unmasked surfaces at the same depth. ";
         } else {
@@ -356,9 +360,9 @@ final class ApiClient {
             }
             instruction += "Match the materials, style, perspective, lighting, shadows and reflections of image 1. ";
         }
-        instruction += "Match the texture direction, scale, spacing, sharpness, grain, color gradients and light. " +
-                "Preserve framing, aspect ratio, geometry, original medium and unmasked background. " +
-                "Return one complete edited image without borders or annotations.";
+        if (!move) instruction += "Match the texture direction, scale, spacing, sharpness, grain, color gradients and light. " +
+                "Preserve framing, aspect ratio, geometry, original medium and unmasked background. ";
+        instruction += "Return one complete edited image without borders or annotations.";
         if (!prompt.isEmpty()) instruction += " Requested edit: " + prompt;
         List<byte[]> parts = new ArrayList<>();
         String name = reference == null ? "image" : "image[]";
@@ -378,7 +382,7 @@ final class ApiClient {
     }
 
     private static List<byte[]> generation(JSONObject selection, String model, String prompt, byte[] image, byte[] mask,
-                                            byte[] reference, boolean sketch)
+                                            byte[] reference, boolean sketch, boolean move)
             throws Exception {
         JSONArray box = selection == null ? null : selection.optJSONArray("bbox");
         String invalid = "选区坐标无效，请重新选区。";
@@ -395,8 +399,8 @@ final class ApiClient {
                 "仅为对应图1的选区示意，框内只改白色部分，黑色区域保持原样。不要将示意图画进结果。";
         String instruction = "仅在图1的 <bbox>" + box.join(" ") + "</bbox> 区域内";
         if (reference == null) {
-            instruction += "进行以下修改：" + prompt + "。" + guide +
-                    "保留区域内无需修改的细节。移除物体时同时去除它的投影和倒影，按周围同一表面补全背景，";
+            instruction += "进行以下修改：" + prompt + (move ? "\n" : "。") + guide + "保留区域内无需修改的细节。";
+            if (!move) instruction += "移除物体时同时去除它的投影和倒影，按周围同一表面补全背景，";
         } else {
             instruction += "根据图2生成成品。" + guide;
             if (sketch) {
@@ -409,7 +413,8 @@ final class ApiClient {
             instruction += "让材质、画风、透视、光线、阴影和倒影与图1一致。";
             if (!prompt.isEmpty()) instruction += "具体要求：" + prompt + "。";
         }
-        instruction += "延续两侧纹理的方向、间距、粗细、清晰度、颗粒与色彩渐变。保留原画风、光照、视角、构图和宽高比。" +
+        if (!move) instruction += "延续两侧纹理的方向、间距、粗细、清晰度、颗粒与色彩渐变。";
+        instruction += "保留原画风、光照、视角、构图和宽高比。" +
                 "只输出一张完整的修改结果，不画框、不加标签。";
         String header = "{\"model\":" + JSONObject.quote(model) + ",\"prompt\":" + JSONObject.quote(instruction) +
                 ",\"size\":\"2K\",\"response_format\":\"b64_json\",\"stream\":false,\"watermark\":true,\"image\":" +

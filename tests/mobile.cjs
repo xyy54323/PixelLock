@@ -310,7 +310,7 @@ async function checkBoard(page, {tap,back,touch,line}) {
   assert.equal(await preview(),drawing)
 }
 
-async function run() {
+async function withPhone(check) {
   const executablePath = process.env.PIXELLOCK_CHROMIUM || [
     chromium.executablePath(),
     ...[process.env['ProgramFiles(x86)'],process.env.ProgramFiles].filter(Boolean)
@@ -318,7 +318,6 @@ async function run() {
   ].find(f => fs.existsSync(f))
   const browser = await chromium.launch({executablePath,headless:true})
   try {
-    fs.mkdirSync(output,{recursive:true})
     const page = await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:844}})
     const errors = []
     page.setDefaultTimeout(8000)
@@ -337,16 +336,27 @@ async function run() {
     await page.locator('#name:not(:empty)').waitFor()
     const tap = selector => page.locator(selector).tap()
     const back = () => page.evaluate(() => { void window.mobileBack() })
-    const stage = await page.locator('#image').boundingBox()
     const screen = await page.context().newCDPSession(page)
     const touch = (type,points) => screen.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(([x,y],id)=>({x,y,id}))})
-    const line = async (a,b) => {
+    const line = async (a,b,steps = 1) => {
       await touch('touchStart',[a])
-      await touch('touchMove',[b])
+      for (let i=1; i<=steps; i++) await touch('touchMove',[a.map((v,j) => v+(b[j]-v)*i/steps)])
       await touch('touchEnd',[])
     }
-    const at = (x,y) => [stage.x+stage.width*x,stage.y+stage.height*y]
+    const coordinates = async () => {
+      const stage = await page.locator('#image').boundingBox()
+      return (x,y) => [stage.x+stage.width*x,stage.y+stage.height*y]
+    }
     const pixel = (x,y) => page.evaluate(([x,y]) => [...document.querySelector('#image').getContext('2d').getImageData(x,y,1,1).data],[x,y])
+    await check(page,{tap,back,touch,line,coordinates,pixel})
+    assert.deepEqual(errors,[])
+  } finally { await browser.close() }
+}
+
+async function run() {
+  fs.mkdirSync(output,{recursive:true})
+  await withPhone(async (page,{tap,back,touch,line,coordinates,pixel}) => {
+    const at = await coordinates()
     const size = await page.innerText('#zoom')
     await page.screenshot({path:path.join(output,'android-home.png')})
     if (await page.isEnabled('#boardTool')) await tap('#boardTool')
@@ -574,9 +584,9 @@ async function run() {
     await back()
     await tap('#positive')
     await page.waitForFunction(() => phoneTest.exited)
-    assert.deepEqual(errors,[])
-    console.log('Mobile checks passed: touch masks, blend help, history, credentials, API protocols, references, color board, rotation, cancel, protected pixels, PNG, rounds, layouts, back and unsaved edits.')
-  } finally { await browser.close() }
+  })
+  console.log('Mobile checks passed: touch masks, blend help, history, credentials, API protocols, references, color board, rotation, cancel, protected pixels, PNG, rounds, layouts, back and unsaved edits.')
 }
 
-run().catch(err => {console.error(err); process.exitCode=1})
+module.exports = {withPhone}
+if (require.main === module) run().catch(err => {console.error(err); process.exitCode=1})

@@ -4,6 +4,7 @@ class Repaint {
   constructor(install,notify) {
     this.install = install
     this.notify = notify
+    this.options = {}
     this.dialog = document.getElementById('generateDialog')
     for (const el of this.dialog.querySelectorAll('[id]')) this[el.id] = el
     this.settings = new ApiSettings(config => {
@@ -12,6 +13,8 @@ class Repaint {
     })
     this.configure.onclick = () => this.settings.open(this.config)
     this.promptHint = this.prompt.placeholder
+    this.originalTitle = this.redrawTitle.lastChild.nodeValue
+    this.originalAction = this.generate.lastChild.nodeValue
     this.addReference.onclick = this.replaceReference.onclick = () => this.referenceFile.click()
     this.referenceFile.onchange = () => {
       const file = this.referenceFile.files[0]
@@ -37,13 +40,23 @@ class Repaint {
     this.dialog.oncancel = e => { if (this.running) e.preventDefault() }
     this.dialog.onclose = () => {
       if (this.dialog.open) return
+      this.resetOptions()
       this.setReference(null)
       this.doc = this.crop = this.guide = this.photo = null
       this.sendPhoto.width = this.sendMask.width = 1
     }
   }
+  resetOptions() {
+    if (this.options.repair) {
+      this.referenceRow.hidden = false
+      this.redrawTitle.lastChild.nodeValue = this.originalTitle
+      this.generate.lastChild.nodeValue = this.originalAction
+      this.prompt.value = this.originalPrompt
+    }
+    this.options = {}
+  }
   async loadReference(file) {
-    if (!this.dialog.open || this.reading || this.running) return
+    if (this.options.repair || !this.dialog.open || this.reading || this.running) return
     const token = this.reading = {}
     this.generationError.hidden = true
     this.controls()
@@ -100,7 +113,9 @@ class Repaint {
     this.generationError.hidden = true
     this.selection = config.baseUrl?.endsWith('/images/generations') ? EditPatch.promptRegion(this.guide) : null
     this.describeUpload()
-    this.progress.textContent = this.doc.patch ? '重绘会从本轮原图开始' : '选区外像素由本机保留'
+    this.progress.textContent = this.options.apply ? '完成后自动应用移动' :
+      this.options.repair ? '预览原位修补与新位置光影' :
+      this.doc.patch ? '重绘会从本轮原图开始' : '选区外像素由本机保留'
     this.controls()
   }
   describeUpload() {
@@ -112,12 +127,13 @@ class Repaint {
     const ref = this.sketch ? '、手绘草稿' : this.reference ? '、参考图' : ''
     this.disclosure.textContent = '将向上方服务发送裁剪图'+ref+'、'+mask+'和提示词。保护区内容仍可见，费用由服务商收取。'
   }
-  async open(doc) {
+  async open(doc,options = {}) {
     if (this.dialog.open || this.opening) return
     this.opening = true
     try {
+      this.resetOptions()
       this.setReference(null)
-      const crop = EditPatch.prepare(doc.base,doc.edit,doc.protect)
+      const crop = EditPatch.prepare(doc.base,doc.edit,doc.protect,{repair:options.repair})
       const {width,height} = crop.image
       const factor = Math.min(1,1536/Math.max(width,height))
       const w = Math.max(1,Math.round(width*factor)),h = Math.max(1,Math.round(height*factor))
@@ -137,20 +153,33 @@ class Repaint {
         canvas.height = h
         canvas.getContext('2d').putImageData(image,0,0)
       }
-      this.dimensions.textContent = '发送范围 · '+w+' × '+h
+      this.dimensions.textContent = (options.repair ? '原位与新位置 · ' : '发送范围 · ')+w+' × '+h
       Object.assign(this,{doc,crop,photo:visible,guide,canceled:false})
-      const sketch = doc.board?.reference(crop.box,guide)
+      const sketch = !options.repair && doc.board?.reference(crop.box,guide)
       if (sketch) this.setReference(sketch,true)
+      this.options = options
+      if (options.repair) {
+        this.referenceRow.hidden = true
+        this.redrawTitle.lastChild.nodeValue = 'AI 智能移动'
+        this.generate.lastChild.nodeValue = options.apply ? '生成并应用' : '生成预览'
+        this.originalPrompt = this.prompt.value
+        this.promptLabel.textContent = '原位背景与新位置光影'
+        this.prompt.placeholder = '描述如何补全原位、融合新位置的光影。'
+        this.prompt.value = options.prompt(crop.box)
+        this.prompt.setSelectionRange(0,0)
+      }
       this.update({})
       this.configure.disabled = true
       this.dialog.showModal()
       this.dialog.scrollTop = 0
+      if (options.repair) this.prompt.scrollTop = 0
       const config = await window.desktop.readApi()
       if (!this.dialog.open) return
       this.update(config)
       if (!config.hasKey) this.settings.open(config)
     } catch (error) {
       if (this.dialog.open) this.dialog.close()
+      this.resetOptions()
       this.notify(error.message)
     } finally { this.opening = false }
   }
@@ -188,7 +217,7 @@ class Repaint {
       this.sent = true
       const output = await Phone.generate({
         config:{baseUrl,model},prompt:this.prompt.value.trim(),image,mask,selection:this.selection,
-        reference,sketch:this.sketch || undefined
+        reference,sketch:this.sketch || undefined,move:this.options.repair || undefined
       })
       this.sent = false
       if (this.canceled || output.canceled) { this.canceled = true; return }
@@ -196,11 +225,16 @@ class Repaint {
       this.step = '对齐与校色'
       const result = await this.align(await Imaging.decode(output.image))
       if (this.canceled) return
-      this.install(result)
+      if (this.options.repair) await this.options.install(result.generated,result.estimate)
+      else this.install(result)
+      // Restore the normal prompt before applying the move starts a new round.
+      const apply = this.options.apply
+      this.resetOptions()
       this.dialog.close()
+      apply?.()
     } catch (error) {
       if (!this.canceled) {
-        this.generationError.textContent = error.message || '本次重绘失败，请检查 API 设置。'
+        this.generationError.textContent = error.message || '本次生成失败，请检查 API 设置。'
         this.generationError.hidden = false
         this.generationError.scrollIntoView({block:'nearest'})
       }
@@ -228,9 +262,11 @@ class Repaint {
       patch = ctx.getImageData(0,0,w,h)
     } else patch = EditPatch.resizeGenerated(source,returned,selection,Imaging.resize)
     const estimate = await Imaging.estimate(source,patch,selection).catch(() => null)
+    const region = EditPatch.selection(edit,protect,base.width,box,true)
+    // ObjectMove registers the patch and blends the two repair areas separately.
+    if (this.options.repair) return {generated:{box,source,patch,region},estimate}
     const transform = EditPatch.registration(estimate,box)
     const {image,coverage} = Imaging.transform(patch,transform?.ok ? transform : {})
-    const region = EditPatch.selection(edit,protect,base.width,box,true)
     const corrected = EditPatch.matchColor(source,image,region,coverage)
     return {image:corrected,box,coverage,matched:corrected !== image,aligned:!!transform?.ok}
   }

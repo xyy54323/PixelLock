@@ -1,0 +1,57 @@
+#layerPanel[open] {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto minmax(56px,1fr);
+  gap:10px;
+  padding:6px var(--side) max(14px,env(safe-area-inset-bottom));
+  max-height:min(86vh,680px)
+}
+.layerHeading { gap:0; margin:0 -8px -5px 2px }
+.layerHeading button { color:#c5cad4 }
+#layerCount { font-size:12px; font-weight:500; color:var(--muted); padding:1px 7px; background:#ffffff0d; border-radius:7px }
+.layerAdd button, .layerEdit button { flex:1; padding:0 5px }
+.layerEdit { margin-top:10px }
+#layerDraw { color:var(--accent); background:#c2f57010; border-color:#c2f57044 }
+
+#layerList { min-width:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; border-radius:12px }
+.layerRow {
+  display:flex; align-items:center;
+  border-radius:11px; border:1px solid transparent;
+  background:#181b20; color:#cfd4dc; height:56px
+}
+.layerRow + .layerRow { margin-top:4px }
+.layerRow.active { color:var(--accent); background:#c2f5700d; border-color:#c2f57060 }
+.layerRow button { height:100% }
+.layerRow .icon { position:relative }
+.layerRow .icon[aria-pressed=false]::after { content:''; position:absolute; background:currentColor; width:22px; height:1.5px; transform:rotate(45deg) }
+.layerRow .icon[aria-pressed=false] + button { opacity:.6 }
+.layerRow [data-layer-action=select] { flex:1; min-width:0; gap:10px; padding:0 12px 0 0 }
+.layerRow canvas {
+  flex:none; width:45px; height:35px; border-radius:5px;
+  background:conic-gradient(#34383f 25%,#282b31 0 50%,#34383f 0 75%,#282b31 0) 0 0/12px 12px
+}
+.layerRow span { flex:1; text-align:left; overflow:hidden; text-overflow:ellipsis }
+.layerRow small { margin:0; font-variant-numeric:tabular-nums }
+#layerList input { margin-right:6px; padding:8px 10px; font-size:16px }
+.layerSlider { gap:12px; color:#d2d6dd; font-size:13px }
+.layerSlider label { flex:none; font-size:inherit; margin:0 }
+.layerSlider output { font-variant-numeric:tabular-nums; min-width:38px; text-align:right }
+.layerActions { display:grid; grid-template-columns:repeat(5,1fr); border-top:1px solid var(--line); padding-top:6px }
+.layerActions button { padding:0; min-height:50px; color:#d2d6dd; font-size:12px; flex-direction:column; gap:3px }
+#layerDelete { color:#ffafa5 }
+
+@media (orientation:landscape) and (min-width:480px) {
+  #layerPanel[open] {
+    width:min(100%,780px); max-height:min(98vh,460px); padding-top:2px;
+    padding-inline:min(3vw,20px);
+    padding-bottom:max(10px,env(safe-area-inset-bottom));
+    grid-template-columns:minmax(0,1.3fr) minmax(234px,1fr);
+    grid-template-rows:auto 44px minmax(0,1fr);
+    gap:6px 16px
+  }
+  .layerHeading { grid-column:1 / -1 }
+  #layerList { grid-column:1; grid-row:2 / 4; min-height:56px }
+  .layerAdd, .layerSettings { grid-column:2; align-self:start }
+  .layerAdd button, .layerEdit button { font-size:13px; gap:4px }
+  .layerEdit { margin-top:6px }
+}

@@ -75,8 +75,10 @@ try {
     # Stage only the mobile UI and shared editor modules. Never copy a profile,
     # the signing keys, Electron code, or desktop test fixtures into the APK.
     $files = @('LICENSE', 'mobile/index.html', 'mobile/mobile.css', 'mobile/bridge.js',
-        'mobile/touch.js', 'mobile/paint.js', 'mobile/app.js', 'assets/mark.svg', 'js/board.js', 'js/brush-picker.js', 'js/blend-help.js')
-    foreach ($module in 'masks','composite','png','imaging','patch','alignment','align-worker','api-settings','icons','demo') {
+        'mobile/touch.js', 'mobile/paint.js', 'mobile/app.js', 'mobile/layer-panel.js', 'mobile/layer-panel.css',
+        'assets/mark.svg', 'js/board.js', 'js/brush-picker.js', 'js/blend-help.js')
+    foreach ($module in 'masks','composite','png','imaging','patch','alignment','align-worker','api-settings','icons','demo',
+        'smart-mask','move-raster','layers','object-move') {
         $files += "js/$module.js"
     }
     $page = Get-Content -LiteralPath (Join-Path $root 'mobile/index.html') -Raw -Encoding UTF8

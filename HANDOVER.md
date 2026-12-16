@@ -2,6 +2,20 @@
 
 公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
 
+## 2026-12-16 · Android 1.4.0 图层与智能移动
+
+### 触屏编辑
+
+- 点顶部「图层」可新建透明层或添加图片。透明层直接进入绘制，用现有笔刷、颜色、大小和橡皮编辑。笔迹绕开保护区，导出 PNG 时合并可见图层。底部「画板」仍用于 AI 参考草稿。退出应用后不保留分层工程。
+- 本轮重绘在图层顶端跟随选区。新建图层或进入下一轮时保留重绘前景、羽化权重和图层不透明度，撤销新建可恢复本轮重绘。图层面板支持显隐、排序、改名、复制、删除和撤销重做。添加图片、调整独立图层位置只在本机执行。
+- 先用「修改」涂抹或「框选」，再点「移动」。单指拖动、四角缩放、上方圆点旋转。第二根手指按下时回滚临时笔画或变换，改为缩放和平移画布。「抓手」保留单指平移。保护区和越界提示悬浮在画布内，避免提示改变画布高度而中断拖动。此 APK 未包含 Windows 的 SAM 线圈、线条识别。
+- 移动选区时，本机按两处坐标生成可编辑提示词。确认生成后调用一次图片 API，修补原位和新位置，应用后分为原位修补、光影与物体层。无有效修补、失败或取消均保留当前位置。变换和重置可逐步撤销，应用后可整次撤销最近一次移动。重做或应用同一位置的缓存预览不重复请求。仅使用用户配置的 API，首次启动无预填，无文本模型请求。
+
+### 打包与验证
+
+- `dist/PixelLock-Android-1.4.0.apk`，versionCode 10，SHA-256 为 `352F38EDE342D9C09D74DB6039A0C682BEFECF35AFEAED762B8B47704429FD91`。APK v2、v3 验签通过，证书与 1.1.8 一致。27 项打包资源与源码逐项核对通过。公开下载仍为 v1.1.9 发布页的 Android 1.1.8。
+- `npm run test:mobile` 使用 APK 内资源和模拟原生桥验证触屏手势、横竖屏、透明图导入、图层绘制、重绘冻结、预览缓存、保护区与范围外像素、两种接口格式和 PNG 导出。`npm test` 的 145 项测试及 `test:desktop`、`test:smart`、`test:layers` 均通过。未调用在线模型，未验证真实生成质量。ADB 未检测到手机，尚未覆盖安装或做本版真机验证。
+
 ## 2026-12-16 · Windows 1.4.0 新建透明图层、移动撤销与通用提示词
 
 ### 可绘制的透明图层
@@ -165,7 +179,8 @@
 | `desktop/api.cjs`、`desktop/api-settings.cjs` | 兼容接口、模型查询、错误过滤和本机加密配置 |
 | `desktop/codex.cjs`、`desktop/codex-process.cjs` | Windows 上可选的本机 Codex 连接、临时输入、进度与取消 |
 | `index.html`、`style.css`、`js/editor.js`、`js/viewport.js` | 桌面编辑器、候选图、画布交互与轮次管理 |
-| `mobile/` | 触屏界面、手势、选区显示、局部重绘、原生通信与分块导出 |
+| `mobile/` | 触屏手势、选区、图层面板、智能移动、局部重绘、原生通信与分块导出 |
+| `js/layers.js`、`js/move-raster.js`、`js/object-move.js` | 双端共享图层栈、变换采样、修补范围、移动提示词及预览历史 |
 | `android/src/local/pixellock/mobile/` | Android WebView 本地资源、文件选择器、HTTPS 请求和 Android Keystore |
 | `js/generation.js`、`js/api-settings.js`、`js/board.js`、`js/blend-help.js` | 桌面生成流程、共用 API 设置、彩色画板与融合说明 |
 | `js/imaging.js`、`js/patch.js` | 图片解码、裁剪、蒙版转换、生成图回贴及局部校色 |
@@ -198,6 +213,7 @@ npm start
 npm test
 npm run test:desktop
 npm run test:smart
+npm run test:layers
 npm run test:mobile
 ```
 

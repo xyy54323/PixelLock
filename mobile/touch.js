@@ -1,7 +1,10 @@
 class TouchCanvas {
-  constructor(changed,inkChanged) {
+  get z() { return this.scale }
+  get peek() { return this.peeking }
+  constructor(changed,inkChanged,painted) {
     this.changed = changed
     this.inkChanged = inkChanged
+    this.painted = painted
     this.inkColor = '#ff644f'
     for (const id of ['stage','art','image','mask','rectangle','cursor','zoom','size','boardSize','overlay','peekLabel']) {
       this[id] = document.getElementById(id)
@@ -76,23 +79,35 @@ class TouchCanvas {
       imageRendering:this.scale >= 3 ? 'pixelated' : 'auto'
     })
     this.zoom.textContent = Math.round(100*this.scale)+'%'
+    this.moving?.layout()
   }
   showMask(visible) {
     this.visible = visible
-    this.mask.hidden = !visible || this.peeking
+    this.mask.hidden = !visible || this.peeking || !!this.moving || this.tool==='paint'
     this.overlay.setAttribute('aria-pressed',visible)
   }
   paint(peek = false) {
     this.peeking = peek
     this.peekLabel.hidden = !peek
     this.showMask(this.visible)
-    const source = peek || this.tool === 'board' ? this.doc.base : this.doc.result
+    this.moving?.layout()
+    const source = peek ? (this.doc.patch ? this.doc.base : this.doc.layers.original)
+      : this.moving?.image ?? (this.tool === 'board' ? this.doc.base : this.doc.result)
     this.image.getContext('2d').putImageData(source,0,0)
   }
   tint(left = 0,top = 0,right = this.w,bottom = this.h) {
     const x = Math.max(0,Math.floor(left)), y = Math.max(0,Math.floor(top))
     const w = Math.min(this.w,Math.ceil(right))-x, h = Math.min(this.h,Math.ceil(bottom))-y
     if (w <= 0 || h <= 0) return
+    if (this.tool==='paint') {
+      if (this.drag?.board) {
+        const part = this.drag.board.part({x,y,width:w,height:h})
+        const preview = this.doc.layers.previewPaint(this.paintLayer,part)
+        if (this.paintOverlay) LayerStack.draw(preview,this.paintOverlay,part)
+        this.image.getContext('2d').putImageData(preview,x,y)
+      }
+      return
+    }
     const {edit,protect} = this.doc
     const board = this.tool === 'board' && this.doc.board
     // Bound transient allocations even when refreshing a full-resolution mask.
@@ -138,14 +153,19 @@ class TouchCanvas {
     if (this.pointers.size > 2) return
     const pt = this.point(pos)
     const hit = pt.x>=0 && pt.x<this.w && pt.y>=0 && pt.y<this.h
+    if (this.moving && (hit || e.target.dataset.handle)) {
+      this.drag = {type:'move',tool:'move',start:pt,t:this.moving.t,center:this.moving.center,handle:e.target.dataset.handle}
+      return
+    }
     const tool = hit ? this.tool : 'pan'
     this.drag = {tool,start:pt,last:pt,visible:this.visible}
     if (tool !== 'pan') {
-      if (tool === 'board') {
+      if (tool === 'board' || tool === 'paint') {
         this.drag.ink = this.inkColor
         this.drag.brushType = this.brushType
         this.drag.diameter = Number(this.boardSize.value)
-        this.doc.board.begin()
+        this.drag.board = tool==='paint' ? this.paintBoard : this.doc.board
+        this.drag.board.begin()
       } else this.doc.history.begin()
       this.showMask(true)
     }
@@ -165,7 +185,10 @@ class TouchCanvas {
     const d = this.drag
     if (!d || this.pointers.size !== 1) return
     const pt = this.point(pos)
-    if (d.tool === 'pan') {
+    if (d.tool === 'move') {
+      if (!d.last && pt.x===d.start.x && pt.y===d.start.y) return
+      this.moving.drag(d,pt)
+    } else if (d.tool === 'pan') {
       this.layout(pos.x-d.start.x*this.scale,pos.y-d.start.y*this.scale)
       this.rememberFocus()
     } else if (d.tool === 'rect') {
@@ -176,9 +199,9 @@ class TouchCanvas {
         width:Math.abs(x-d.start.x)*this.scale+'px',height:Math.abs(y-d.start.y)*this.scale+'px'
       })
     } else {
-      const drawing = d.tool === 'board'
+      const drawing = !!d.board
       const diameter = drawing ? d.diameter : Number(this.size.value), r = diameter/2+2
-      if (drawing) this.doc.board.line(d.last.x,d.last.y,pt.x,pt.y,diameter,d.ink,d.brushType)
+      if (drawing) d.board.line(d.last.x,d.last.y,pt.x,pt.y,diameter,d.ink,d.brushType)
       else this.doc.history.line(d.tool,d.last.x,d.last.y,pt.x,pt.y,diameter)
       this.tint(Math.min(pt.x,d.last.x)-r,Math.min(pt.y,d.last.y)-r,
         Math.max(pt.x,d.last.x)+r,Math.max(pt.y,d.last.y)+r)
@@ -207,8 +230,16 @@ class TouchCanvas {
     this.drag = null
     this.rectangle.hidden = this.cursor.hidden = true
     if (!d || d.tool === 'pan') return
-    if (d.tool === 'board') {
-      if (this.doc.board.commit()) this.inkChanged()
+    if (d.tool === 'move') {
+      this.moving.inspect()
+      this.moving.record(d.t)
+      return
+    }
+    if (d.board) {
+      if (d.board.commit()) {
+        if (d.tool==='paint') this.painted(this.paintLayer,d.board.part())
+        else this.inkChanged()
+      }
       return
     }
     const rect = d.tool === 'rect'
@@ -221,14 +252,16 @@ class TouchCanvas {
     this.changed()
   }
   rollback() {
-    if (this.drag && this.drag.tool !== 'pan') {
-      if (this.drag.tool === 'board') this.doc.board.cancel()
-      else this.doc.history.cancel()
-      this.showMask(this.drag.visible)
-      this.tint()
-    }
+    const d = this.drag
     this.drag = null
     this.rectangle.hidden = this.cursor.hidden = true
+    if (!d || d.tool==='pan') return
+    if (d.tool==='move') return this.moving.set(d.t,false)
+    if (d.board) d.board.cancel()
+    else this.doc.history.cancel()
+    this.showMask(d.visible)
+    if (d.tool==='paint') this.paint()
+    else this.tint()
   }
   cancel() {
     this.rollback()

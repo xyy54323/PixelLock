@@ -28,10 +28,10 @@ svg { width:20px; height:20px; stroke:currentColor; stroke-width:1.7; fill:none;
 .primary:active:enabled { background:#aad561 }
 .grow { flex:1 }
 .row { gap:8px }
-header { height:60px; background:var(--app); padding:0 var(--side); border-bottom:1px solid #ffffff0e; gap:5px }
+header { height:60px; background:var(--app); padding:0 var(--side); border-bottom:1px solid #ffffff0e; gap:2px }
 .brand { font-size:19px; font-weight:700; letter-spacing:1px; gap:9px }
 .brand img { width:30px }
-header button { font-size:14px; color:#d9dde2 }
+header button { font-size:14px; padding-inline:7px; color:#d9dde2 }
 header svg { width:18px; height:18px }
 #save { padding:0 13px; min-height:38px; color:var(--accent); border-color:#c2f57044; background:#c2f57010 }
 main { min-width:0; min-height:0; display:grid; grid-template-rows:42px minmax(0,1fr) 44px; background:var(--canvas) }
@@ -54,7 +54,7 @@ main { min-width:0; min-height:0; display:grid; grid-template-rows:42px minmax(0
 #overlay[aria-pressed=true] { color:var(--accent) }
 #overlay svg, #backRound svg { width:17px }
 footer { padding:6px var(--side) max(8px,env(safe-area-inset-bottom)); background:var(--app); border-top:1px solid var(--line); min-width:0 }
-nav { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:3px }
+nav { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px }
 nav button { height:46px; padding:0; color:#bdc2cc; flex-direction:column; font-size:12px; gap:2px; border-radius:9px }
 nav svg { width:19px; height:19px }
 nav button[aria-pressed=true], #toggleApiKey[aria-pressed=true], #boardTools>.icon[aria-pressed=true] { background:#c2f57016; color:var(--accent) }
@@ -233,6 +233,40 @@ figure canvas { display:block; width:100%; object-fit:contain; height:clamp(90px
 #busy, #confirm { width:min(88%,400px); padding:21px; margin:auto; border-radius:16px }
 #busy { text-align:center; width:max-content }
 #confirm p { font-size:14px; overflow-wrap:anywhere }
+/* Transform handles are anchored in image coordinates with larger touch targets. */
+#moveBox { position:absolute; border:1px solid var(--accent); box-shadow:0 0 0 1px #142009aa }
+#moveBox i { position:absolute; top:0; left:0; width:12px; height:12px; background:#fff; border:1px solid #364523;
+  border-radius:3px; transform:translate(-50%,-50%); box-shadow:0 1px 3px #0008; pointer-events:auto }
+#moveBox i::before { content:""; position:absolute; inset:-11px }
+#moveBox [data-handle^=n]::before { bottom:-5px; top:-17px }
+#moveBox [data-handle^=s]::before { top:-5px; bottom:-17px }
+#moveBox [data-handle^=s] { top:100% }
+#moveBox [data-handle$=e] { left:100% }
+#moveBox [data-handle=turn] { left:50%; top:-30px; border-radius:50%; background:var(--accent); width:15px; height:15px }
+#moveBox [data-handle=turn]::after { content:""; position:absolute; width:1px; height:23px; top:100%; left:50%; background:var(--accent) }
+#moveBox.tiny i:not([data-handle=turn]) { display:none }
+body:not(.moving) :is(#movePanel,#moveReset,#moveHeading),
+.moving :is(#clear,#overlay,#status,#backRound),
+.moving footer > :not(#movePanel), .painting :is(#clear,#redraw) { display:none }
+.moving #moveHeading { flex:1; text-align:center; padding-right:36px; font-size:14px }
+.moving header button { opacity:.38 }
+.moveFields { display:grid; gap:6px; grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:5px }
+.moveFields label { color:var(--muted); font-size:12px }
+.moveFields input { display:block; width:100%; margin-top:3px; padding:0 6px; height:38px; color:#fff;
+  background:var(--canvas); border:1px solid var(--line); border-radius:8px; font:14px system-ui,sans-serif }
+.moveFields input:focus { outline:1px solid var(--accent) }
+.moving #moveWarning:not([hidden]) {
+  position:absolute; left:50%; bottom:6px; transform:translateX(-50%); width:max-content; max-width:95%;
+  background:#191b20ed; color:#ffd699; border-radius:8px; padding:6px 10px; font-size:12px; pointer-events:none
+}
+body:not(.moving) #moveWarning { display:none }
+#moveFill { justify-content:space-between; gap:2px; height:44px; color:var(--muted); font-size:12px }
+#moveFill button { padding:0 4px; font-size:13px; color:var(--accent) }
+.moveActions button { flex:1; padding-inline:5px }
+.moveActions #moveApply { flex:1.7 }
+@media (max-width:390px) {
+  .brand { font-size:0; gap:0 }
+}
 @media (max-height:720px) {
   header { height:51px }
   main { grid-template-rows:39px minmax(0,1fr) 44px }
@@ -241,7 +275,7 @@ figure canvas { display:block; width:100%; object-fit:contain; height:clamp(90px
   header { gap:1px }
   header button { padding:0 7px; gap:4px; font-size:13px }
   #save { padding:0 9px }
-  .brand { gap:6px; font-size:17px }
+  header #open { font-size:0; gap:0; min-width:40px }
   .brand img { width:26px }
   #parameters { gap:9px }
   :is(.hasResult,.drawingBoard) .primaryActions button { font-size:13px }
@@ -262,8 +296,8 @@ figure canvas { display:block; width:100%; object-fit:contain; height:clamp(90px
   #stage { grid-column:1; grid-row:1/-1; border-right:1px solid var(--line) }
   .brand, header .grow, #name, #round, #zoom { display:none }
   header { grid-column:2; grid-row:1; height:44px; padding:0 46px 0 4px; justify-content:space-around; gap:1px; border:0; box-shadow:inset 0 -1px var(--line) }
-  header button, header #save { font-size:13px; padding-inline:7px; gap:4px }
-  header button svg { width:16px; height:16px }
+  header button, header #save, header #open { font-size:0; padding:0; gap:0; min-width:42px }
+  header button svg { width:19px; height:19px }
   header #save { min-height:34px }
   .info { grid-column:2; grid-row:1; z-index:1; justify-self:end; padding:0 }
   #fit { min-width:44px; padding:0 }
@@ -278,7 +312,11 @@ figure canvas { display:block; width:100%; object-fit:contain; height:clamp(90px
     gap:6px; padding:6px 9px; border-top:1px solid var(--line); overflow:auto
   }
   footer>* { flex:none }
-  nav { grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px }
+  nav { grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px }
+  #moveTool { grid-column:span 2; flex-direction:row; gap:6px }
+  .moveFields { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #moveSource { display:none }
+  #moveRepair { margin-left:auto }
   #parameters,#inkParameters { gap:6px }
   #boardTools { display:grid; grid-template-columns:44px 44px 1fr 44px; grid-template-rows:44px 44px; height:96px; gap:6px }
   #boardPalette { grid-row:2; grid-column:1/-1 }
@@ -304,7 +342,7 @@ figure canvas { display:block; width:100%; object-fit:contain; height:clamp(90px
   #adjust #done { grid-column:5/7; grid-row:4 }
 }
 @media (orientation:landscape) and (min-width:500px) and (min-height:340px) {
-  #actions { padding-bottom:23px }
+  body:not(.moving) #actions { padding-bottom:23px }
   #status { height:22px }
 }
 @media (orientation:landscape) and (min-width:500px) and (max-height:310px) {
