@@ -5,16 +5,17 @@
   const identity = () => ({ dx:0, dy:0, scale:1, angle:0 })
   const number = n => n.toLocaleString('zh-CN')
   const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)))
-  const view = new Viewport({ changed: masksChanged, inkChanged,
+  const view = new Viewport({ changed: masksChanged, inkChanged, painted,
     smartGesture:(points,keys) => smart.gesture(points,keys) })
   const smart = new SmartSelection(view, () => masksChanged(true), () => {
     if (doc?.stats) { grade(doc.stats); updateHistory() }
   })
   const brushes = new BrushPicker(() => boardPen(false))
   const generation = new Generation(installGenerated, notify)
-  const panel = new LayerPanel({toggle:toggleLayers,changed:layersChanged,move:startMove,add:addPicture})
+  const panel = new LayerPanel({toggle:toggleLayers,changed:layersChanged,move:startMove,add:addPicture,
+    create:newLayer,paint:layerDrawing})
   const move = new ObjectMove(view,generation,{
-    finish:finishMove, error:text => notify(text,true),
+    finish:finishMove, history:updateHistory, error:text => notify(text,true),
     blend:base => doc.warp ? new ImageData(blend(base).data,base.width,base.height) : base,
     stats:stats => showStats(stats,true)
   })
@@ -32,7 +33,7 @@
   }
   function modified(value = true) {
     if (value) redoMove = null
-    if (value && !panel.open) doc.moveStart = false
+    if (value) doc.layerFocus = panel.open
     doc.touched = value
     setDirty(value)
   }
@@ -99,16 +100,28 @@
     caption.textContent = doc[key + 'Name'] || '点击选择或拖入图片'
     caption.title = caption.textContent
   }
+  // After applying a move, the edit tab still belongs to that transaction
+  // until the user makes a mask edit. A board has its own stroke history.
+  function useLayers(undo) {
+    if (panel.open) return true
+    if (smart.pending || view.tool==='board') return false
+    if (!undo && redoMove) return true
+    if (undo && doc.moveStart && !doc.history.canUndo && previousRound) return true
+    return doc.layerFocus && (undo ? doc.layers.canUndo : doc.layers.canRedo)
+  }
   function updateHistory() {
     const board = view.tool === 'board'
-    const history = panel.open ? doc.layers : board ? doc.board : doc.history
-    $('undo').disabled = panel.open ? !history.canUndo && !(doc.moveStart && previousRound) : !history.canUndo && (board || !smart.pending)
-    $('redo').disabled = panel.open ? !history.canRedo && !redoMove : !history.canRedo || (!board && smart.pending)
     $('boardClear').disabled = !doc.board?.hasInk
     $('boardTool').classList.toggle('hasInk', !!doc.board?.hasInk)
     $('boardTool').title = shortcuts.title('board',doc.board?.hasInk ? '继续绘制本轮草稿' : '在修改区内画彩色草稿')
     for (const [id,label] of [['undo','撤销'],['redo','重做']]) {
-      const text = label + (panel.open ? '图层操作' : board ? '草稿' : '蒙版')
+      const undo = id==='undo', layers = useLayers(undo)
+      const history = view.moving || (layers ? doc.layers : board ? doc.board : doc.history)
+      const round = layers && (undo ? doc.moveStart && previousRound : redoMove)
+      $(id).disabled = undo ? !(history.canUndo || (!view.moving && (round || smart.pending))) :
+        !(history.canRedo || (!view.moving && round)) || smart.pending
+      const text = label + (view.moving || (round && !(undo && history.canUndo)) ? '移动' :
+        layers ? '图层操作' : board ? '草稿' : '蒙版')
       $(id).setAttribute('aria-label', text)
       $(id).title = shortcuts.title(id,text)
     }
@@ -167,6 +180,7 @@
     setTool('rect')
   }
   function refreshView() {
+    syncPaint()
     buttons.forEach(b => {
       b.disabled = !available(b.dataset.view)
       b.setAttribute('aria-pressed', b.dataset.view === view.mode)
@@ -275,9 +289,14 @@
     compose()
   }
   function command(name) {
-    if (busy || view.drag || view.moving) return
+    if (busy || view.drag) return
+    const historyAction = name==='undo' || name==='redo'
+    if (view.moving) {
+      if (historyAction) move.step(name==='undo')
+      return
+    }
+    if (historyAction && useLayers(name==='undo')) return layerHistory(name==='undo')
     if (panel.open) {
-      if (name==='undo' || name==='redo') return layerHistory(name==='undo')
       toggleLayers(false)
     }
     if (view.tool === 'board') {
@@ -522,6 +541,7 @@
   }
   function archiveLive(next) {
     const stack = doc.layers
+    doc.moveStart = false
     doc.removedCandidate = null
     const old = doc.generated && frozenLive()
     if (old) stack.items = [...stack.items,{...old,visible:false}]
@@ -537,6 +557,7 @@
     if (paintTimer) compose()
     if (view.tool==='board') setTool('edit',false)
     panel.show(open)
+    panel.paused = false
     view.layersOpen = open
     view.overlay = !open && !!(doc.stats.selected || doc.protected)
     $('ghost').checked = false
@@ -545,6 +566,42 @@
     grade(doc.stats)
     updateHistory()
     refreshView()
+  }
+  function newLayer() {
+    if (busy || view.drag || view.moving || smart.pending) return
+    if (!panel.open) toggleLayers(true)
+    if (!panel.open) return
+    doc.layers.newPaint(frozenLive())
+    panel.paused = false
+    boardPen(false)
+    layersChanged()
+  }
+  function layerDrawing(draw) {
+    if (view.drag || view.moving) return
+    panel.paused = !draw
+    if (draw) boardPen(false)
+    view.overlay = false
+    setMode('result')
+  }
+  function syncPaint() {
+    const item = panel.open && panel.current?.kind==='paint' ? panel.current : null
+    const paint = item?.visible && item.opacity && !panel.paused && view.mode==='result' ? item : null
+    $('layerDraw').hidden = !item || !!paint
+    $('layerDraw').disabled = !item?.visible || !item.opacity
+    if (paint===view.paintLayer) return
+    document.body.classList.toggle('paintingLayer',!!paint)
+    $('boardDone').title = paint ? '收起图层画笔 (Esc)' : '保留草稿并返回编辑区 (Esc)'
+    $('boardErase').title = shortcuts.title('erase',paint ? '擦除当前图层笔迹' : '擦除草稿')
+    if (!paint) view.paintBoard = null
+    else if (!view.paintBoard || view.paintLayer?.part!==paint.part) view.paintBoard = new SketchBoard(doc,paint)
+    view.paintLayer = paint
+  }
+  function painted(layer,part) {
+    // A new stroke starts from the current on-canvas appearance, even after
+    // a transform. Undo still owns the previous full-resolution source.
+    doc.layers.change(layer,{part,source:part,transform:identity(),block:null})
+    view.paintLayer = doc.layers.items.find(item => item.id===layer.id)
+    layersChanged()
   }
   function layersChanged() {
     const stack = doc.layers
@@ -568,20 +625,23 @@
     doc.weights = null
     thumbnail('base')
     modified()
+    doc.layerFocus = true
     compose()
   }
   function layerHistory(undo) {
+    const open = panel.open
     if (!undo && redoMove) {
       const next = redoMove
       previousRound = rememberRound()
       activate(next.data,next)
-      toggleLayers(true)
+      if (open) toggleLayers(true)
     } else if (doc.layers.step(undo)) layersChanged()
     else if (undo && doc.moveStart && previousRound) {
       const next = rememberRound()
       backRound()
       redoMove = next
-      toggleLayers(true)
+      if (open) toggleLayers(true)
+      else updateHistory()
     }
   }
   function addPicture(file) {
@@ -606,6 +666,11 @@
   function startMove(item=null,adding=false) {
     if (smart.pending || view.drag || view.moving) return
     if (paintTimer) compose()
+    if (!item && panel.open && panel.current?.kind==='paint') {
+      if (!panel.current.part) return notify('先在透明图层上画一笔，再移动笔迹')
+      if ($('layerMove').disabled) return notify('请先显示要移动的图层')
+      item = panel.current
+    }
     if (!item && !doc.stats.selected) {
       if (panel.open && panel.current?.kind==='object' && !$('layerMove').disabled) return startMove(panel.current)
       return notify('请先用框选或修改画笔选中要移动的物体')
@@ -614,6 +679,7 @@
       checkedResult()
       moveState = {panel:panel.open,dirty}
       panel.show(false)
+      syncPaint()
       moveMode(true)
       move.start(doc,item,adding)
       setDirty(true)
@@ -642,6 +708,7 @@
     if (!apply) {
       setDirty(state.dirty)
       grade(doc.stats)
+      updateHistory()
       refreshView()
       return
     }
@@ -660,7 +727,7 @@
     previousRound.dirty = state.dirty
     activate(next)
     modified()
-    next.moveStart = true
+    next.moveStart = next.layerFocus = true
     toggleLayers(true)
   }
 
@@ -791,7 +858,7 @@
   $('boardPen').onclick = () => { if (!view.drag) brushes.open() }
   $('boardErase').onclick = () => boardPen(true)
   $('boardClear').onclick = () => command('clear')
-  $('boardDone').onclick = () => setTool('edit')
+  $('boardDone').onclick = () => view.paintLayer ? layerDrawing(false) : setTool('edit')
   $('boardGenerate').onclick = () => $('codex').click()
   buttons.forEach(b => b.onclick = () => setMode(b.dataset.view))
   $('overlay').onclick = () => {
@@ -877,6 +944,7 @@
       if (view.drag) view.cancel()
       else if (view.moving) finishMove(false)
       else if (smart.pending) smart.reset()
+      else if (view.paintLayer) layerDrawing(false)
       else if (view.tool === 'board') setTool('edit')
       else if (panel.open) toggleLayers(false)
       return
@@ -886,8 +954,14 @@
       e.target.blur?.()
       return finishMove(true)
     }
-    if (view.drag || e.target.isContentEditable || e.target.matches?.('input:not([type=range],[type=checkbox],[type=color]),textarea,select')) return
+    if (view.drag || e.target.isContentEditable) return
     const id = shortcuts.action(e)
+    if (e.target.matches?.('input:not([type=range],[type=checkbox],[type=color]),textarea,select')) {
+      if (!view.moving || !['undo','redo'].includes(id) || !e.target.closest('#movePanel')) return
+      e.preventDefault()
+      e.target.blur()
+      return command(id)
+    }
     if (view.moving) {
       const arrow = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]
       if (arrow) {
@@ -895,7 +969,7 @@
         const step = e.shiftKey ? 10 : 1
         return move.set({...move.t,dx:move.t.dx+step*arrow[0],dy:move.t.dy+step*arrow[1]})
       }
-      if (!['plus','minus','pan','fit','percent','peek'].includes(id)) {
+      if (!['plus','minus','pan','fit','percent','peek','undo','redo'].includes(id)) {
         if (id) e.preventDefault()
         return
       }
@@ -903,7 +977,7 @@
     if (!id) return
     e.preventDefault()
     if (e.repeat && !['smaller','larger','plus','minus','undo','redo'].includes(id)) return
-    if (view.tool === 'board') {
+    if (view.tool === 'board' || view.paintLayer) {
       if (id === 'edit' || id === 'erase') return boardPen(id === 'erase')
       if (id === 'overlay') return
     }
@@ -915,7 +989,7 @@
       if (id === 'pan') { view.space = true; view.refreshCursor() }
       else { view.peek = true; view.paint() }
     } else if (id === 'smaller' || id === 'larger') {
-      const range = view.tool === 'board' ? $('boardSize') : $('size')
+      const range = view.tool === 'board' || view.paintLayer ? $('boardSize') : $('size')
       const diameter = +range.value
       range.value = diameter + (id === 'smaller' ? -1 : 1) * Math.max(1, Math.round(diameter * .1))
       slide(range)

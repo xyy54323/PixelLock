@@ -18,7 +18,7 @@ async function offline(app) {
     dialog.showMessageBoxSync = () => 1
     for (const name of ['api:generate','api:models','codex:status','codex:generate']) ipcMain.removeHandler(name)
     ipcMain.handle('codex:status',() => ({ok:true}))
-    ipcMain.handle('codex:generate',(_event,{prompt,image,mask,sketch,reference}) => {
+    ipcMain.handle('codex:generate',(_event,{prompt,image,mask,sketch,reference,move}) => {
       const photo = nativeImage.createFromBuffer(Buffer.from(image))
       const labels = nativeImage.createFromBuffer(Buffer.from(mask)).toBitmap()
       const data = photo.toBitmap()
@@ -29,7 +29,7 @@ async function offline(app) {
         // moved subject and the lake outside the light mask must survive.
         if (labels[i]===255 || i/4%113===0) data.writeUInt32LE(0xffeb16c6,i)
       }
-      probe.calls.push({prompt,white,attachment:!!(sketch || reference)})
+      probe.calls.push({prompt,white,attachment:!!(sketch || reference),move:move===true})
       const result = nativeImage.createFromBitmap(data,photo.getSize())
       return {ok:true,image:new Uint8Array(result.toPNG())}
     })
@@ -116,6 +116,11 @@ async function lighting(page,app) {
       scene[p+(h-1)*1600+w-1]===photo.at(-1))
     if (origin<0) throw new Error('Unknown move input crop')
     const start = mask.findIndex(Boolean), end = mask.findLastIndex(Boolean)
+    // The protected islands are interior to the rectangle. Use its corners
+    // and the independently located crop to check each center in the prompt.
+    const x = (start%1600 + end%1600 + 1)/2 - origin%1600
+    const y = (Math.floor(start/1600) + Math.floor(end/1600) + 1)/2 - Math.floor(origin/1600)
+    const centers = [x/w,y/h,(x+dx)/w,(y+dy)/h].map(v => Math.round(100*v))
     const near = p => p%1600>=start%1600-25 && p%1600<=end%1600+25 &&
       Math.floor(p/1600)>=Math.floor(start/1600)-25 && Math.floor(p/1600)<=Math.floor(end/1600)+60
     const allowed = probe.allowed = new Uint8Array(scene.length)
@@ -136,7 +141,7 @@ async function lighting(page,app) {
         if (q>end+1600*25) belowTarget++
       } else invalid++
     }
-    return {source,target,invalid,cut,belowSource,belowTarget,selected:mask.reduce((sum,v) => sum+v,0)}
+    return {source,target,invalid,cut,belowSource,belowTarget,centers,selected:mask.reduce((sum,v) => sum+v,0)}
   },{dx,dy})
   assert.equal(scope.invalid,0,'exclude the moved subject, protection and distant background')
   assert.equal(scope.cut,scope.selected,'repair the entire unprotected source footprint')
@@ -150,6 +155,10 @@ async function lighting(page,app) {
   const call = await app.evaluate(() => globalThis.lightTest.calls[1])
   assert.equal(call.white,scope.source+scope.target)
   assert.equal(call.attachment,false)
+  const coordinates = [...call.prompt.matchAll(/(\d+)\s*%/g)].map(match => +match[1])
+  assert.deepEqual(coordinates,scope.centers,'use both centers in crop coordinates')
+  assert.doesNotMatch(call.prompt,/补足支撑|不悬空|避免悬空|必须落地|只保留新位置的一个主体/,
+    'the default prompt must also work for flying birds and groups')
   await page.evaluate(() => {probe.preview = probe.pixels('image')})
   const inspect = () => page.evaluate(() => {
     const {pixels,before,scene,mask,locked,offset,preview,allowed} = probe
@@ -170,6 +179,19 @@ async function lighting(page,app) {
   assert.ok(result.source>=scope.cut && result.target>0)
   assert.equal(result.outside,0)
   assert.equal(result.damaged,0)
+  // Leave the generated position and return to it using the transform
+  // history. Both the pixels and the cached Apply action should return.
+  await moveX(dx-20)
+  assert.ok(await page.isHidden('#moveLightToggle'))
+  await page.click('#undo')
+  assert.ok(await page.isVisible('#moveLightToggle'))
+  assert.deepEqual(await inspect(),result)
+  await page.keyboard.press('Control+y')
+  assert.equal(Number(await page.inputValue('#moveX')),dx-20)
+  assert.ok(await page.isHidden('#moveLightToggle'))
+  await page.keyboard.press('Control+z')
+  assert.deepEqual(await inspect(),result)
+  assert.equal(await requests(),2,'undo and redo reuse the generated pixels locally')
   await page.click('#moveLightToggle')
   const hidden = await inspect()
   assert.equal(hidden.source,result.source)
@@ -267,6 +289,8 @@ async function run() {
     await aiLayer(page)
     const probe = await app.evaluate(() => globalThis.lightTest)
     assert.equal(probe.calls.length,3)
+    assert.deepEqual(probe.calls.map(c=>c.move),[true,true,false],
+      'forward the move flag through preload only for smart move requests')
     assert.deepEqual(probe.external,[])
     assert.deepEqual(errors,[])
     console.log('Lighting and AI layer desktop checks passed.')

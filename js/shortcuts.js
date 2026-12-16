@@ -11,7 +11,8 @@ class Shortcuts {
     ['编辑', [
       ['undo','撤销','Ctrl+Z'], ['redo','重做','Ctrl+Shift+Z'],
       ['selectAll','全选','Ctrl+A'], ['overlay','显示 / 隐藏蒙版','M'],
-      ['codex','AI 生成','Ctrl+G'], ['continueEdit','继续编辑','Ctrl+Enter'], ['layersToggle','图层面板','L']
+      ['codex','AI 生成','Ctrl+G'], ['continueEdit','继续编辑','Ctrl+Enter'], ['layersToggle','图层面板','L'],
+      ['newLayer','新建图层','Ctrl+Shift+N']
     ]],
     ['画布与视图', [
       ['pan','临时抓手（按住）','Space'], ['peek','查看原图（按住）','\\'],
@@ -71,7 +72,7 @@ class Shortcuts {
         keys.set(id,saved[id])
       }
       // A new default must never take over a shortcut from an older profile.
-      for (const id of ['smart','move','layersToggle']) {
+      for (const id of ['smart','move','layersToggle','newLayer']) {
         if (!Object.hasOwn(saved,id) && Object.values(saved).includes(keys.get(id))) keys.set(id,'')
       }
       const used = [...keys.values()].filter(Boolean)

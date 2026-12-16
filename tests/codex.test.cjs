@@ -175,6 +175,25 @@ test('simple removal requests instruct Codex to match the actual surrounding tex
   assert.deepEqual(call.files, [image, mask])
 })
 
+test('smart move passes the confirmed description once without asking Codex to write another prompt', async t => {
+  const { run } = fixture(t)
+  const prompt = '保留新位置的两只飞鸟。\n只在选区内修补，保留云层。'
+  const call = await run({request:{...input,prompt,move:true}, events(notify) {
+    notify('item/completed',{item:{...generated,result:blue}})
+  }})
+  assert.ok(call.result.ok)
+  assert.deepEqual(call.files,[image,mask])
+  assert.equal(call.sent.filter(m => m.method==='turn/start').length,1)
+  const rules = call.params('thread/start').developerInstructions
+  assert.match(rules,/exactly one image tool call/)
+  assert.match(rules,/white means editable, black means unchanged/)
+  assert.match(rules,/verbatim/)
+  assert.match(rules,/Do not run commands/)
+  const text = call.params('turn/start').input.at(-1).text
+  assert.ok(text.endsWith(JSON.stringify(prompt)))
+  assert.doesNotMatch(rules + text,/scene-specific observations|describe the specific|water|shadow|reflection/i)
+})
+
 test('turn completion accepts explicit generated outputs only and leaves original files intact', async t => {
   const { home, run } = fixture(t)
   const folder = path.join(home, 'generated_images')
@@ -232,6 +251,7 @@ test('rejects malformed prompts, invalid PNGs and size mismatches before opening
   wide.writeUInt32BE(1537, 16)
   mismatch.writeUInt32BE(2, 20)
   for (const fields of [
+    { move:'true' }, { move:true,reference:image },
     { prompt: '  ' }, { prompt: 'x'.repeat(2001) }, { image: Buffer.alloc(33) },
     { image: 'path.png' }, { mask: new Uint8Array(3) }, { mask: mismatch }, { image: wide, mask: wide }
   ]) {

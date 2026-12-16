@@ -88,12 +88,12 @@ async function readBody(response, limit) {
   return Buffer.concat(chunks, length)
 }
 
-function formFor({prompt = '',image,mask,reference,sketch}, model) {
+function formFor({prompt = '',image,mask,reference,sketch,move}, model) {
   const form = new FormData()
   form.set('model', model)
   form.set('prompt', [
     'Edit only the transparent area of the mask. Keep details that do not need to change.',
-    reference ? referenceInstructions(sketch) : continuity,
+    move ? '' : reference ? referenceInstructions(sketch) : continuity,
     'Return one complete edited image with no borders or annotations.',
     prompt.trim() && 'Requested edit: ' + prompt.trim()
   ].filter(Boolean).join('\n'))
@@ -107,7 +107,7 @@ function formFor({prompt = '',image,mask,reference,sketch}, model) {
 
 // Some compatible Images Generations services accept inline reference images.
 // The exact selection is always enforced independently by the compositor.
-function generationBody({prompt = '',image,mask,reference,sketch,selection},model) {
+function generationBody({prompt = '',image,mask,reference,sketch,selection,move},model) {
   const bbox = selection?.bbox
   if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(n => Number.isInteger(n) && n >= 0 && n <= 999) ||
       bbox[0] > bbox[2] || bbox[1] > bbox[3]) throw new ApiError('选区坐标无效，请重新选区。')
@@ -125,12 +125,12 @@ function generationBody({prompt = '',image,mask,reference,sketch,selection},mode
     '如果是草稿，按其构图、比例、轮廓和姿态在选区内生成完整成品，不保留辅助线。' +
     '如果是主体参考图，将选区内的主体替换成图2的主体，保留其形状、配色、标志性细节和材质，不带入图2的背景。'
   const instruction = reference ? role + '让成品的材质、透视、光线、投影和倒影与图1自然协调，使边缘纹理自然衔接。' : ''
-  const edit = prompt.trim() ? prompt.trim() + '。' : ''
+  const edit = prompt.trim() ? prompt.trim() + (move ? '\n' : '。') : ''
   return JSON.stringify({
     model, image:images.length === 1 ? images[0] : images,
     prompt:'仅在图1的 <bbox>' + bbox.join(' ') + '</bbox> 区域内进行以下修改：' + instruction + edit + guide +
       '保留区域内无需修改的细节。' +
-      (reference ? '' : '移除物体时同时去除它的投影和倒影，按周围同一表面补全背景，延续两侧纹理的方向、间距、粗细、清晰度、颗粒与色彩渐变。') +
+      (reference || move ? '' : '移除物体时同时去除它的投影和倒影，按周围同一表面补全背景，延续两侧纹理的方向、间距、粗细、清晰度、颗粒与色彩渐变。') +
       '保留原画风、光照、视角、构图和宽高比。只输出一张完整的修改结果，不画框、不加标签。',
     size:'2K',response_format:'b64_json',stream:false,watermark:true
   })

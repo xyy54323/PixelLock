@@ -59,8 +59,8 @@ main {position:relative;display:grid;grid-template-rows:62px minmax(0,1fr) 48px;
 .toolbar,footer {display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 20px;gap:4px}
 .toolbar {z-index:1}
 .toolbar :is(#overlay,#boardDone), footer>*:last-child {justify-self:end}
-body:not(.drawingBoard) :is(#boardPanel,#boardTools,#boardDone),
-.drawingBoard :is(.toolbar .switch:not(#boardTools),#overlay,aside section:not(#boardPanel,.verify)) {display:none}
+body:not(.drawingBoard,.paintingLayer) :is(#boardPanel,#boardTools,#boardDone),
+.drawingBoard:not(.moving) :is(.toolbar .switch:not(#boardTools),#overlay,aside section:not(#boardPanel,.verify)) {display:none}
 #smartPath {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none}
 #smartPath>* {stroke:#0a1419;stroke-width:3px;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
 #smartPath polygon:first-child {fill:#c2f57014}
@@ -350,11 +350,10 @@ figcaption {color:#bfc4ce;margin-top:7px;font-size:12px;line-height:20px}
 #panelTabs button[aria-pressed=true] {color:var(--accent);background:#c2f57016}
 #layerCount {font-size:11px;color:inherit}
 body:not(.showLayers) #layerPanel,body:not(.moving) :is(#movePanel,#moveToolbar),
-.showLayers aside section:not(#layerPanel,.verify),
+.showLayers aside section:not(#layerPanel,#boardPanel,.verify),
 .drawingBoard #panelTabs,.moving #panelTabs,
 .moving aside section:not(#movePanel,.verify),
-.moving .toolbar>:not(#moveToolbar) {display:none}
-.moving .toolbar {display:flex;justify-content:center}
+.moving .toolbar>:not(#moveToolbar,#historyTools) {display:none}
 #moveToolbar {gap:12px}
 #moveToolbar .primary {min-width:96px}
 #moveBox {position:absolute;outline:1px solid var(--accent);box-shadow:0 0 0 2px #0007,inset 0 0 0 1px #0006;cursor:move;pointer-events:none}
@@ -371,16 +370,32 @@ body:not(.showLayers) #layerPanel,body:not(.moving) :is(#movePanel,#moveToolbar)
 #movePanel #moveWarning {color:#ffbf94}
 #moveReset svg {width:15px}
 #moveFill {padding-top:18px;border-top:1px solid var(--line);margin-top:20px}
-#repairActions button,#layerMove {width:100%;color:var(--accent);border-color:#c2f57038;background:#c2f5700b;padding-inline:5px;gap:4px}
-#repairActions button:enabled:hover,#layerMove:enabled:hover {background:#c2f5701b}
+#repairActions button,#layerMove,#layerDraw {width:100%;color:var(--accent);border-color:#c2f57038;background:#c2f5700b;padding-inline:5px;gap:4px}
+#repairActions button:enabled:hover,#layerMove:enabled:hover,#layerDraw:enabled:hover {background:#c2f5701b}
 #moveLightToggle {margin:9px auto 0}
 .moving :is(header,nav) button[inert]:not([aria-pressed=true]) {opacity:.42}
 .showLayers nav [data-tool][aria-pressed=true] {color:#b1b7c0;background:none}
 #movePanel .fields {grid-template-columns:repeat(2,minmax(0,1fr))}
 #generateDialog.repair .previews {grid-template-columns:repeat(2,minmax(0,1fr))}
 #layerPanel {min-width:0}
-#addLayer {color:var(--accent);gap:3px}
-#addLayer svg {width:15px}
+#newLayer {color:var(--accent)}
+#newLayer,#addLayer {gap:4px}
+#newLayer svg,#addLayer svg {width:15px}
+.paintingLayer :is(.toolbar .switch:not(#boardTools),#overlay,#boardPanel .heading,#boardPanel p,#boardPanel small,#boardGenerate) {display:none}
+.paintingLayer #layerList {max-height:clamp(140px,100vh - 612px,38vh)}
+.paintingLayer #boardPanel {padding-block:12px}
+.paintingLayer #boardPalette {margin:10px 0 15px}
+@media(max-height:730px) {
+  .paintingLayer #layerNote {display:none}
+  .paintingLayer :is(#layerPanel,#boardPanel) {padding-block:7px}
+  .paintingLayer #layerList {margin-block:8px 4px;max-height:99px}
+  .paintingLayer #boardPalette {margin-block:8px}
+  .paintingLayer #layerList .layerRow {padding-block:2px}
+  .paintingLayer .verify {display:flex;gap:8px;margin:6px 14px;padding:7px 9px;flex-wrap:wrap;justify-content:space-between}
+  .paintingLayer .verify .row {margin:0}
+  .paintingLayer .verify .between {gap:4px;margin:0}
+  .paintingLayer .verify .row h2 {display:none}
+}
 #layerList {display:grid;gap:3px;margin:16px -6px 8px;max-height:max(168px,100vh - 504px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#494d55 transparent}
 .layerRow {display:flex;align-items:center;padding:5px 6px 5px 2px;gap:3px;min-width:0;border:1px solid transparent;border-radius:8px}
 .layerRow:hover {background:#ffffff06}

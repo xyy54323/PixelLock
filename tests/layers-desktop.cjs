@@ -55,6 +55,9 @@ async function offline(app,target) {
   },target)
 }
 
+const pose = page => page.evaluate(() =>
+  ['moveX','moveY','moveScale','moveAngle'].map(id => document.getElementById(id).valueAsNumber))
+
 // Attach a cropped transparent image to the existing move stack. Check the
 // actual transform handles separately from the numeric input controls.
 async function addPicture(page,digest) {
@@ -71,6 +74,8 @@ async function addPicture(page,digest) {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'),page.click('#addLayer')])
   await chooser.setFiles({name:'透明素材.png',mimeType:'image/png',buffer:Buffer.from(bytes)})
   await page.locator('#moveBox').waitFor()
+  // Very small selections omit corner handles until zoomed in.
+  if (await page.isHidden('#moveBox [data-handle=se]')) await page.click('#percent')
   const drag = async (handle,dx,dy) => {
     const box = await page.locator('#moveBox [data-handle='+handle+']').boundingBox()
     const x = box.x+box.width/2, y = box.y+box.height/2
@@ -79,13 +84,25 @@ async function addPicture(page,digest) {
     await page.mouse.move(x+dx,y+dy,{steps:4})
     await page.mouse.up()
   }
+  const initial = await pose(page)
   await drag('se',24,16)
-  assert.ok(Number(await page.inputValue('#moveScale')) > 130)
+  const enlarged = await pose(page)
+  assert.ok(enlarged[2] > 130)
   await drag('turn',32,12)
-  assert.ok(Number(await page.inputValue('#moveAngle')) > 10)
+  const turned = await pose(page)
+  assert.ok(turned[3] > 10)
   await page.click('#moveReset')
-  assert.equal(await page.inputValue('#moveScale'),'100')
-  assert.equal(await page.inputValue('#moveAngle'),'0')
+  assert.deepEqual(await pose(page),initial)
+  for (const state of [turned,enlarged,initial]) {
+    await page.keyboard.press('Control+z')
+    assert.deepEqual(await pose(page),state,'each transform gesture and reset takes exactly one step')
+  }
+  assert.ok(await page.isDisabled('#undo'))
+  for (const state of [enlarged,turned,initial]) {
+    await page.keyboard.press('Control+Shift+z')
+    assert.deepEqual(await pose(page),state)
+  }
+  assert.ok(await page.isDisabled('#redo'))
   await page.click('#moveApply')
   assert.deepEqual(await pixel(775),under,'transparent pixels leave lower layers intact')
   assert.deepEqual(await pixel(825),[244,37,98,255])
@@ -168,9 +185,35 @@ async function exercise(page,app,target) {
   assert.ok(selected > 500 && selected < 7000)
   const before = await digest(), mask = await digest('#mask')
   await click('#moveTool')
-  await drag()
+  for (const selector of ['#undo','#redo']) {
+    assert.ok(await page.isVisible(selector))
+    assert.ok(await page.isDisabled(selector),'move history starts empty despite earlier selection edits')
+  }
+  const {dx,dy} = await drag()
+  const dragged = await digest()
+  await page.keyboard.press('Control+z')
+  assert.deepEqual(await pose(page),[0,0,100,0],'one undo reverses the entire 7-event drag')
+  assert.deepEqual(await digest(),before)
+  assert.ok(await page.isDisabled('#moveApply'))
+  assert.ok(await page.isDisabled('#undo'))
+  await click('#redo')
+  assert.deepEqual(await digest(),dragged)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Shift+ArrowUp')
+  assert.deepEqual(await pose(page),[dx+1,dy-10,100,0])
+  await click('#undo')
+  assert.deepEqual(await pose(page),[dx+1,dy,100,0])
+  await page.keyboard.press('Control+z')
+  assert.deepEqual(await digest(),dragged)
+  await page.keyboard.press('Control+y')
+  assert.deepEqual(await pose(page),[dx+1,dy,100,0])
   await field('#moveScale',135)
+  assert.ok(await page.isDisabled('#redo'),'a new value discards the abandoned transform')
   await field('#moveAngle',17)
+  await click('#undo')
+  assert.deepEqual(await pose(page),[dx+1,dy,135,0])
+  await click('#redo')
+  assert.deepEqual(await pose(page),[dx+1,dy,135,17])
   assert.notDeepEqual(await digest(),before)
   await page.keyboard.press('Escape')
   await page.locator('#moveApply').waitFor({state:'hidden'})
@@ -181,6 +224,7 @@ async function exercise(page,app,target) {
   // enter the layer stack, even on Enter or when a generation fails.
   await page.evaluate(() => { document.querySelector('#prompt').value = '保留原来的提示词' })
   await click('#moveTool')
+  assert.ok(await page.isDisabled('#undo') && await page.isDisabled('#redo'))
   const delta = await drag()
   const pending = await digest()
   assert.equal(await page.locator('#moveLocal,#moveLighting').count(),0)
@@ -209,7 +253,7 @@ async function exercise(page,app,target) {
     else await click('#moveApply')
     await dialog.waitFor()
     assert.equal(await page.textContent('#generationTitle'),'AI 智能移动')
-    assert.match(await page.inputValue('#prompt'),/背景/)
+    assert.ok((await page.inputValue('#prompt')).trim())
     assert.ok(await page.isHidden('#addReference'))
     assert.equal((await mock()).calls.length,sent,'Apply cannot upload an image without confirmation')
     if (mode==='success') {
@@ -291,6 +335,18 @@ async function exercise(page,app,target) {
   assert.equal(await page.inputValue('#prompt'),'保留原来的提示词')
   await click('#redo')
   assert.deepEqual(await digest(),preview)
+  // The same move remains undoable after returning to the editing tools.
+  await click('#editToggle')
+  await page.locator('#layerPanel').waitFor({state:'hidden'})
+  await page.keyboard.press('Control+z')
+  assert.deepEqual(await digest(),before,'undo the entire move in the edit panel')
+  assert.deepEqual(await digest('#mask'),mask,'restore the original selection')
+  assert.ok(await page.isHidden('#layerPanel'))
+  await page.keyboard.press('Control+y')
+  assert.deepEqual(await digest(),preview,'redo the move without running the model again')
+  assert.equal((await mock()).calls.length,calls.length)
+  assert.ok(await page.isHidden('#layerPanel'))
+  await click('#layersToggle')
   const object = '#layerList [data-kind=object]'
   const repair = '#layerList [data-kind=repair]'
   const light = '#layerList [data-kind=light]'
@@ -326,6 +382,10 @@ async function exercise(page,app,target) {
   assert.ok(await page.isHidden('#moveRepair'))
   assert.equal(Number(await page.inputValue('#moveX')),delta.dx)
   await field('#moveX',delta.dx-110)
+  await click('#undo')
+  assert.deepEqual(await digest(),preview,'reverting a layer transform restores its associated shadow')
+  assert.ok(await page.isDisabled('#moveApply'))
+  await click('#redo')
   await click('#moveApply')
   await idle()
   assert.equal(await page.locator(object).count(),1)

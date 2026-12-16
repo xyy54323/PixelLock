@@ -110,6 +110,12 @@ class Viewport {
     const width = Math.min(this.w, Math.ceil(right)) - x
     const height = Math.min(this.h, Math.ceil(bottom)) - y
     if (width <= 0 || height <= 0) return
+    if (this.drag?.paint) {
+      const part = this.drag.board.part({x,y,width,height})
+      const preview = this.doc.layers.previewPaint(this.drag.paint,part)
+      this.screen.putImageData(preview,x,y)
+      return
+    }
     const part = new ImageData(width, height)
     const pixels = new Uint32Array(part.data.buffer)
     for (let j = 0; j < height; j++) {
@@ -180,6 +186,7 @@ class Viewport {
   }
   action(pt) {
     if (this.moving) return this.space || this.peek || !this.hit(pt) ? 'pan' : 'move'
+    if (this.paintLayer) return this.space || this.peek || !this.hit(pt) ? 'pan' : 'board'
     if (this.layersOpen && this.split.hidden) return 'pan'
     if (this.space || this.tool === 'hand') return 'pan'
     if (!this.split.hidden) return 'split'
@@ -216,11 +223,11 @@ class Viewport {
       if (type === 'board' || (type === 'edit' && this.doc.protected)) {
         for (let i = left; i < right; i++) {
           const p = row * this.w + i
-          if (this.doc.protect[p] || (type === 'board' && !this.doc.edit[p])) pixels[offset + i] = 0
+          if (this.doc.protect[p] || (type === 'board' && !this.paintLayer && !this.doc.edit[p])) pixels[offset + i] = 0
         }
       }
     }
-    if (type === 'board' && !this.erasingInk) this.doc.board.preview(pt.x, pt.y, size, this.brushType, fill)
+    if (type === 'board' && !this.erasingInk) (this.paintBoard || this.doc.board).preview(pt.x, pt.y, size, this.brushType, fill)
     else this.doc.history.preview(pt.x, pt.y, size, fill)
     ctx.putImageData(this.stamp, 0, 0)
     const length = side * this.z + 'px'
@@ -277,7 +284,9 @@ class Viewport {
       for (const line of this.smartPath.children) line.points.clear()
       this.smartPath.removeAttribute('hidden')
     } else if (type === 'board') {
-      this.doc.board.begin()
+      this.drag.paint = this.paintLayer
+      this.drag.board = this.paintBoard || this.doc.board
+      this.drag.board.begin()
       this.drag.ink = this.erasingInk ? null : this.boardColor.value
       this.drag.brushType = this.brushType
       this.drag.size = Number(this.boardSize.value)
@@ -334,7 +343,7 @@ class Viewport {
     } else {
       const { x, y } = d.last
       const size = type === 'board' ? d.size : Number(this.brush.value)
-      if (type === 'board') this.doc.board.line(x, y, pt.x, pt.y, size, d.ink, d.brushType)
+      if (type === 'board') d.board.line(x, y, pt.x, pt.y, size, d.ink, d.brushType)
       else this.doc.history.line(type, x, y, pt.x, pt.y, size)
       const r = size / 2 + 2
       this.tint(Math.min(x, pt.x) - r, Math.min(y, pt.y) - r, Math.max(x, pt.x) + r, Math.max(y, pt.y) + r)
@@ -347,7 +356,10 @@ class Viewport {
     this.move(e)
     this.drag = null
     this.rect.hidden = true
-    if (d.type === 'move') this.moving.inspect()
+    if (d.type === 'move') {
+      this.moving.inspect()
+      this.moving.record(d.t)
+    }
     if (d.type === 'smart') {
       this.smartPath.setAttribute('hidden', '')
       this.refreshCursor()
@@ -356,7 +368,10 @@ class Viewport {
     }
     if (d.type === 'rect') this.doc.history.rect(d.start.x, d.start.y, d.last.x, d.last.y)
     if (d.type === 'board') {
-      if (this.doc.board.commit()) this.callbacks.inkChanged()
+      if (d.board.commit()) {
+        if (d.paint) this.callbacks.painted(d.paint,d.board.part())
+        else this.callbacks.inkChanged()
+      }
       this.refreshCursor()
     } else if (d.drawing) {
       this.overlay = true
@@ -369,11 +384,11 @@ class Viewport {
     if (this.drag.type === 'move') {
       const t = this.drag.t
       this.drag = null
-      this.moving.set(t)
+      this.moving.set(t,false)
       return
     }
     if (this.drag.type === 'smart') this.smartPath.setAttribute('hidden', '')
-    else if (this.drag.type === 'board') this.doc.board.cancel()
+    else if (this.drag.type === 'board') this.drag.board.cancel()
     else if (this.drag.drawing) this.doc.history.cancel()
     this.drag = null
     this.rect.hidden = true

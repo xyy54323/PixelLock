@@ -78,18 +78,21 @@ class LayerStack {
 
   // AI and repair layers replace a patch of the document, including alpha.
   // Cutouts and imported pictures are independent foregrounds (source over).
-  static draw(target,layer) {
-    if (!layer.visible || !layer.opacity) return
+  static draw(target,layer,clip=null) {
+    if (!layer.visible || !layer.opacity || !layer.part) return
     const {x,y,width,height,data,mask} = layer.part
-    if (x<0 || y<0 || x+width>target.width || y+height>target.height ||
+    if (x<0 || y<0 || (!clip && (x+width>target.width || y+height>target.height)) ||
         data.length !== width*height*4 || mask.length !== width*height) {
       throw new RangeError('图层超出画布范围')
     }
     const dst = target.data, opacity = layer.opacity/100
-    const over = layer.kind === 'object'
-    for (let row=0,i=0; row<height; row++) {
-      let j = 4*((row+y)*target.width+x)
-      for (let col=0; col<width; col++, i++, j+=4) {
+    const over = layer.kind === 'object' || layer.kind === 'paint'
+    const dx = x-(clip?.x ?? 0), dy = y-(clip?.y ?? 0)
+    const left = Math.max(0,-dx), right = Math.min(width,target.width-dx)
+    const end = Math.min(height,target.height-dy)
+    for (let row=Math.max(0,-dy); row<end; row++) {
+      let i = row*width+left, j = 4*((row+dy)*target.width+dx+left)
+      for (let col=left; col<right; col++, i++, j+=4) {
         if (!mask[i]) continue
         const k=i*4
         const t = layer.strength ? layer.strength[i]*opacity : opacity
@@ -109,7 +112,7 @@ class LayerStack {
   }
 
   static render(base,items) {
-    if (!items.some(l => l.visible && l.opacity)) return base
+    if (!items.some(l => l.part && l.visible && l.opacity)) return base
     const result = new ImageData(base.data.slice(),base.width,base.height)
     for (const item of items) this.draw(result,item)
     return result
@@ -121,7 +124,7 @@ class LayerStack {
     const size = base.width*base.height
     const allowed = new Uint8Array(size)
     for (const item of items) {
-      if (!item?.visible || !item.opacity) continue
+      if (!item?.visible || !item.opacity || !item.part) continue
       const {mask,x,y,width,height} = item.part
       for (let row=0,i=0; row<height; row++) {
         let p = (row+y)*base.width+x
@@ -139,6 +142,33 @@ class LayerStack {
     this.selected = null
     this.resetHistory()
   }
+  // Keep an existing live edit at its current position when adding a layer
+  // above it. The panel's undo restores the editable candidate in one step.
+  newPaint(frozen=null) {
+    this.snapshot()
+    if (frozen) {
+      this.items = [...this.items,{...frozen,id:LayerStack.next++}]
+      this.live = {...this.live,removed:true,visible:false}
+    }
+    let n=1
+    while (this.items.some(l => l.name==='图层 '+n)) n++
+    const layer = LayerStack.make('paint','图层 '+n,null)
+    this.items = [...this.items,layer]
+    this.selected = layer.id
+    return layer
+  }
+  // Composite the brush rectangle at its actual stack depth. This also
+  // reveals the correct lower pixels as the eraser crosses existing ink.
+  previewPaint(layer,part) {
+    const {x,y,width,height} = part
+    const image = new ImageData(width,height)
+    for (let row=0; row<height; row++) {
+      const i=4*((row+y)*this.original.width+x)
+      image.data.set(this.original.data.subarray(i,i+4*width),4*row*width)
+    }
+    for (const item of this.items) LayerStack.draw(image,item===layer ? {...item,part} : item,part)
+    return image
+  }
   resetHistory() {
     this.past = []
     this.future = []
@@ -153,6 +183,21 @@ class LayerStack {
     if (!slider || !this.sliding) {
       this.past.push(this.state())
       if (this.past.length>40) this.past.shift()
+      // Large brush marks may span the entire canvas. Limit the distinct
+      // paint buffers held for undo, keeping at least the latest stroke.
+      const seen = new Set()
+      let bytes = 0
+      for (let i=this.past.length-1; i>=0; i--) {
+        for (const item of this.past[i].items) {
+          if (item.kind!=='paint' || !item.part || seen.has(item.part)) continue
+          seen.add(item.part)
+          bytes += item.part.data.byteLength + item.part.mask.byteLength
+        }
+        if (bytes>96*1024*1024 && i<this.past.length-1) {
+          this.past.splice(0,i+1)
+          break
+        }
+      }
     }
     this.sliding = slider
     this.future.length = 0

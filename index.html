@@ -55,7 +55,7 @@
   </nav>
   <main>
     <div class="toolbar">
-      <div class="row">
+      <div class="row" id="historyTools">
         <button id="undo" class="icon" data-icon="undo" title="撤销蒙版" aria-label="撤销蒙版"></button>
         <button id="redo" class="icon" data-icon="redo" title="重做蒙版" aria-label="重做蒙版"></button>
       </div>
@@ -140,7 +140,11 @@
     <section id="layerPanel" aria-label="图层">
       <div class="heading">
         <h2>图层</h2>
-        <button class="link" id="addLayer" data-icon="plus" title="添加本地图片为独立图层">添加图片</button>
+        <div class="row">
+          <button class="link" id="newLayer" data-icon="plus" title="新建透明图层，可直接绘画">新建图层</button>
+          <i class="divider"></i>
+          <button class="link" id="addLayer" data-icon="picture" title="添加本地图片为独立图层">添加图片</button>
+        </div>
         <input type="file" id="layerFile" accept="image/png,image/jpeg,image/webp" hidden>
       </div>
       <label class="slider">图层不透明度<output for="layerOpacity">100%</output>
@@ -155,7 +159,10 @@
         <span class="grow"></span>
         <button class="icon" data-icon="trash" id="layerDelete" title="删除图层" aria-label="删除图层"></button>
       </div>
-      <button class="outline" id="layerMove" data-icon="move" hidden>调整位置</button>
+      <div class="row">
+        <button class="outline" id="layerDraw" data-icon="brush" hidden>绘制图层</button>
+        <button class="outline" id="layerMove" data-icon="move" hidden>调整位置</button>
+      </div>
       <p id="layerNote"></p>
       <template id="layerRow">
         <div class="layerRow">
@@ -380,8 +387,8 @@
     <p>点「继续编辑」将合成图用作下一轮原图，重新选区后可再次生成或导入 AI 图。「返回上一轮」可恢复上一轮的选区和候选图，仅保留一轮。</p>
     <p>也可直接导入已有的 AI 图，或一起拖入两张图片，第一张作为原图。自动对齐会跳过修改区，匹配不准时可用「微调」。导入、合成和导出均在本地完成。</p>
     <p>绿色为修改区，蓝色为保护区。点击「蒙版」隐藏或显示。选「框选」后，在右侧切换矩形、线圈和线条。线圈沿物体外侧画，线条在物体上划。两者都可单击识别，右键排除误选。松开后选区自动保留，可切回「修改」补画。</p>
-    <p>选中物体后点「移动」。拖动物体或用方向键微调，拖动四角缩放、上方圆点旋转。原位的棋盘格表示待修补区域。按 Enter 或点「AI 修补并应用」，确认后一次生成原位背景和新位置光影。也可以先预览 AI 效果，位置不变时应用会沿用预览。Esc 取消当前操作。</p>
-    <p>右侧「图层」可添加图片、隐藏、排序、复制、重命名或删除图层。选中物体层可再次调整位置。编辑与图层面板分别撤销蒙版和图层操作。图层只在当前工作中保留，导出 PNG 会合并可见图层。</p>
+    <p>选中物体后点「移动」。拖动物体或用方向键微调，拖动四角缩放、上方圆点旋转。左上方可逐步撤销或重做。原位的棋盘格表示待修补区域。按 Enter 或点「AI 修补并应用」，确认后一次生成原位背景和新位置光影。回到最近预览的位置可沿用生成结果。应用后可整次撤销。</p>
+    <p>点「图层」里的「新建图层」可在透明层上直接绘画，保护区不会落笔。新建时，本轮重绘会保留为独立图层。点「完成绘画」收起画笔，选「绘制图层」继续画。可用「调整位置」移动笔迹。导出 PNG 会合并可见图层，退出软件前请保存结果。</p>
     <p>「差异」用亮绿色标出变化像素。导出始终保存原图尺寸的合成 PNG，不包含蒙版或预览标记。</p>
     <p>滚轮缩放画布，按 Esc 取消当前操作或退出画板。可在左下角「设置」中修改快捷键。</p>
     <div class="keylist"></div>

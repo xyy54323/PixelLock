@@ -40,7 +40,8 @@ function pngDimensions(data,label,limit = maxImage) {
 }
 
 function validateRequest(request) {
-  const { prompt = '', image, mask, reference, sketch = false } = request || {}
+  const { prompt = '', image, mask, reference, sketch = false, move = false } = request || {}
+  if (typeof move !== 'boolean' || (move && reference !== undefined)) throw new Error('智能移动请求无效，请重新选择移动区域。')
   if (typeof sketch !== 'boolean' || (sketch && !reference)) throw new Error('草稿数据无效，请重新绘制。')
   if (typeof prompt !== 'string' || prompt.length > 2000) throw new Error('修改要求应为不超过 2000 个字符的文字。')
   if (!prompt.trim() && reference === undefined) throw new Error('请输入修改要求或添加参考图。')

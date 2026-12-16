@@ -150,7 +150,8 @@ class Generation {
   }
   progress(step) {
     const steps = {
-      preparing:'准备图像与蒙版', sending:this.api ? '正在等待 API 生成图片' : '正在发送至 Codex', working:'Codex 正在分析修改要求',
+      preparing:'准备图像与蒙版', sending:this.api ? '正在等待 API 生成图片' : '正在发送至 Codex',
+      working:this.options.repair ? '正在等待 Codex 生成图片' : 'Codex 正在分析修改要求',
       generating:'Codex 正在生成图片', receiving:'正在接收图片', aligning:'正在对齐局部图像',
       stopping:'正在取消生成'
     }
@@ -320,6 +321,7 @@ class Generation {
       this.sent = true
       const output = await window.desktop.generate({
         prompt:this.prompt.value.trim(), image, mask, ...(reference ? {reference} : {}), ...(this.sketch ? {sketch:true} : {}),
+        move:!!this.options.repair,
         config:this.api ? this.config : undefined, selection:this.api ? this.apiSelection : undefined
       })
       this.sent = false

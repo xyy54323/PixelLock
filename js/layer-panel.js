@@ -8,6 +8,8 @@ class LayerPanel {
     const $ = id => document.getElementById(id)
     this.list = $('layerList')
     this.opacity = $('layerOpacity')
+    $('newLayer').onclick = callbacks.create
+    $('layerDraw').onclick = () => callbacks.paint(true)
     $('layersToggle').onclick = () => callbacks.toggle(!this.open)
     $('editToggle').onclick = () => callbacks.toggle(false)
     this.opacity.oninput = () => {
@@ -116,10 +118,13 @@ class LayerPanel {
     $('layerUp').disabled = index<0 || index===stack.items.length-1
     $('layerDown').disabled = index<=0
     $('layerCopy').disabled = index<0
-    $('layerMove').hidden = active?.kind!=='object'
+    const paint = active?.kind==='paint'
+    $('layerMove').hidden = active?.kind!=='object' && !(paint && active.part)
     $('layerMove').disabled = !active?.visible || !active.opacity
-    $('layerNote').textContent = !active ? '原图已锁定。添加图片、移动选区或局部重绘，都会创建图层。' :
-      active===live ? '本轮重绘跟随选区变化。点「继续编辑」保留此层，再调整层序。' :
+    $('layerNote').textContent = !active ? '原图已锁定。可新建透明图层或添加图片。' :
+      paint ? !active.visible || !active.opacity ? '请先显示图层并提高不透明度，再继续绘制。' :
+        '笔迹随 PNG 导出，保护区不会落笔。' :
+      active===live ? '本轮重绘跟随选区变化。继续编辑或新建图层时，会将当前效果保留为独立图层。' :
         '导出 PNG 会合并可见图层。关闭图片前请导出需要的结果。'
     layers.push({kind:'base',name:'原图',part:stack.original,visible:true})
     const rows = layers.map(item => {
@@ -129,7 +134,7 @@ class LayerPanel {
       row.classList.toggle('active',item===active)
       row.querySelector('span').textContent = item.name
       row.querySelector('small').textContent = fixed ? '锁定' : item===live ? '本轮' : item.opacity+'%'
-      this.thumbnail(row.querySelector('canvas'),item.part || doc.candidate)
+      this.thumbnail(row.querySelector('canvas'),item===live ? doc.candidate : item.part)
       const [eye,select] = row.querySelectorAll('button')
       eye.disabled = select.disabled = fixed
       eye.title = fixed ? '原图已锁定' : (item.visible ? '隐藏' : '显示')+'「'+item.name+'」'
@@ -145,10 +150,17 @@ class LayerPanel {
         if (stack.selected===item.id) return
         stack.selected = item.id
         this.render(doc)
+        this.callbacks.paint(true)
       }
       select.ondblclick = () => this.rename()
       return row
     })
     this.list.replaceChildren(...rows)
+    const selected = this.list.querySelector('.active')
+    if (selected) {
+      const top = selected.getBoundingClientRect().top - this.list.getBoundingClientRect().top
+      if (top<0) this.list.scrollTop += top
+      else if (top+selected.offsetHeight>this.list.clientHeight) this.list.scrollTop += top+selected.offsetHeight-this.list.clientHeight
+    }
   }
 }

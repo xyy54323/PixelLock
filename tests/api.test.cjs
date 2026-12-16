@@ -62,6 +62,30 @@ test('edits send one multipart request with the requested model, texture guidanc
   }
 })
 
+test('smart move preserves the confirmed prompt with protocol-specific masks and no scene assumptions', async () => {
+  const prompt = '移走原位的鸟群。\n新位置保留原有飞行姿态。'
+  const input = {...request,move:true,prompt}
+  const edits = await run(new Response(output),{request:input})
+  assert.ok(edits.result.ok)
+  assert.equal(edits.calls.length,1)
+  const form = edits.calls[0].body
+  assert.equal(form.has('move'),false)
+  assert.match(form.get('prompt'),/transparent area of the mask/)
+  assert.ok(form.get('prompt').endsWith(prompt))
+  assert.doesNotMatch(form.get('prompt'),/water|reflection|shadow|白色/i)
+  const selection = {bbox:[10,20,700,800],rectangular:false}
+  const endpoint = {...config,baseUrl:config.baseUrl+'/images/generations'}
+  const generations = await run(new Response(output),{config:endpoint,request:{...input,selection}})
+  assert.ok(generations.result.ok)
+  assert.equal(generations.calls.length,1)
+  const body = JSON.parse(generations.calls[0].body)
+  assert.equal(body.move,undefined)
+  assert.equal(body.image.length,2)
+  assert.ok(body.prompt.includes(prompt))
+  assert.match(body.prompt,/图2仅为对应图1的选区示意.*白色.*黑色/)
+  assert.doesNotMatch(body.prompt,/投影|倒影|水面|支撑|悬空/)
+})
+
 test('reference edits send ordered multipart files and a mask for the original even without text', async () => {
   for (const prompt of ['', '  只替换左侧小船  ']) {
     const {calls,result} = await run(new Response(output),{request:{...request,prompt,reference}})

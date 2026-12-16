@@ -15,10 +15,42 @@ function fixture(width = 8, height = 5) {
     board.line(...args);
     return board.commit();
   }
-  return { board, edit, protect, history, box, guide, stroke };
+  return { base, board, edit, protect, history, box, guide, stroke };
 }
 
 const rgba = word => [...new Uint8Array(Uint32Array.of(word).buffer)];
+
+test('transparent drawing layers ignore the AI selection but respect protection and never become AI sketches', () => {
+  const doc = fixture(71,38);
+  const p = 33*71+34;
+  doc.edit.fill(0);
+  doc.protect[p]=255;
+  const layer = new SketchBoard(doc,{part:null});
+  layer.begin();
+  layer.line(30.5,33.5,40.5,33.5,1,'#079aca');
+  assert.ok(layer.commit());
+  const part = layer.part();
+  assert.deepEqual([part.x,part.y,part.width,part.height],[30,33,11,1]);
+  assert.equal(part.mask[4],0);
+  assert.deepEqual([...part.data.slice(0,4)],[7,154,202,255]);
+  assert.equal(layer.reference(doc.box,doc.guide),null);
+  assert.equal(doc.board.hasInk,false);
+  assert.equal(doc.history.canUndo,false);
+  doc.protect[p+1]=255;
+  const resumed=new SketchBoard(doc,{part});
+  assert.deepEqual(resumed.part(),part);
+  resumed.begin();
+  resumed.line(30,33,41,33,9,null);
+  assert.ok(resumed.commit());
+  assert.deepEqual([...resumed.part().mask],[1]);
+  assert.equal(resumed.part().x,35);
+  assert.equal(part.mask[0],1);
+  doc.protect.fill(0);
+  resumed.begin();
+  resumed.line(30,33,41,33,9,null);
+  assert.ok(resumed.commit());
+  assert.equal(resumed.part(),null);
+});
 const colorAt = (image, p) => [...image.data.subarray(4 * p, 4 * p + 4)];
 
 const brushes = ['round', 'pencil', 'marker', 'spray'];

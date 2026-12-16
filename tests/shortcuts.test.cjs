@@ -39,14 +39,16 @@ test('upgrading keeps an older custom W binding and leaves smart selection assig
   assert.equal(new Shortcuts(storage()).action(key('w')), 'smart')
 })
 
-test('adding layer tools preserves any earlier use of T and L', () => {
+test('adding layer tools preserves earlier assignments for layer and move keys', () => {
   const profile = storage()
-  profile.setItem(Shortcuts.storageKey,JSON.stringify({edit:'T',rect:'L'}))
+  profile.setItem(Shortcuts.storageKey,JSON.stringify({edit:'T',rect:'L',open:'Ctrl+Shift+N'}))
   const sc = new Shortcuts(profile)
   assert.equal(sc.action(key('t')),'edit')
   assert.equal(sc.action(key('l')),'rect')
   assert.equal(sc.get('move'),'')
   assert.equal(sc.get('layersToggle'),'')
+  assert.equal(sc.get('newLayer'),'')
+  assert.equal(sc.get('open'),'Ctrl+Shift+N')
 })
 
 test('custom bindings, unbinding and reset survive reloading the same profile', () => {

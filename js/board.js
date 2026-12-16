@@ -79,12 +79,58 @@
     #cursor = 0;
     #cost = 0;
 
-    constructor({ base, edit, protect, history }) {
+    constructor({ base, edit, protect, history }, layer = null) {
       this.#width = base.width;
       this.#columns = Math.ceil(base.width / SIDE);
-      this.#edit = edit;
+      // A paint layer is independent of the AI selection and its sketch.
+      this.#edit = layer ? null : edit;
       this.#protect = protect;
       this.#grid = history;
+      if (layer?.part) this.#load(layer.part);
+    }
+
+    #load({x,y,width,height,data,mask}) {
+      const rgba = new Uint32Array(data.buffer, data.byteOffset, mask.length);
+      for (let row=y, i=0; row<y+height; row++) {
+        const strip = Math.floor(row / SIDE) * this.#columns;
+        for (let col=x; col<x+width; col++, i++) {
+          if (!mask[i] || !data[4*i+3]) continue;
+          const key = strip + Math.floor(col / SIDE);
+          let tile = this.#tiles.get(key);
+          if (!tile) this.#tiles.set(key,tile = new Uint32Array(CELLS));
+          tile[(row%SIDE)*SIDE + col%SIDE] = rgba[i];
+        }
+      }
+    }
+
+    // During a stroke render only the dirty rectangle. On release trim the
+    // transparent borders, including newly erased edges, before storing.
+    part(rect) {
+      if (!rect) {
+        if (!this.hasInk) return null;
+        let x=this.#width, y=Infinity, right=0, bottom=0;
+        for (const [key,tile] of this.#tiles) {
+          const left = (key%this.#columns)*SIDE, top = Math.floor(key/this.#columns)*SIDE;
+          for (let i=0;i<CELLS;i++) {
+            if (!tile[i]) continue;
+            const col = left + i%SIDE, row = top + Math.floor(i/SIDE);
+            x=Math.min(x,col); y=Math.min(y,row);
+            right=Math.max(right,col+1); bottom=Math.max(bottom,row+1);
+          }
+        }
+        rect = {x,y,width:right-x,height:bottom-y};
+      }
+      const {x,y,width,height} = rect;
+      const mask = new Uint8Array(width*height), data = new Uint8ClampedArray(4*mask.length);
+      const rgba = new Uint32Array(data.buffer);
+      for (let row=y,i=0; row<y+height; row++) {
+        let p=row*this.#width+x;
+        for (let col=0; col<width; col++,i++,p++) {
+          const ink=this.pixel(p);
+          if (ink) { rgba[i]=ink; mask[i]=1; }
+        }
+      }
+      return {x,y,width,height,mask,data};
     }
 
     get canUndo() { return !this.#pending && this.#cursor > 0; }
@@ -94,7 +140,7 @@
     // Hide existing ink when a selection shrinks. Restoring the mask reveals
     // it again, but drawing in a locked area never stores any new ink.
     pixel(index) {
-      if (!this.#edit[index] || this.#protect[index]) return 0;
+      if (this.#edit && (!this.#edit[index] || this.#protect[index])) return 0;
       const y = Math.floor(index / this.#width), x = index - y * this.#width;
       const tile = this.#tiles.get(Math.floor(y / SIDE) * this.#columns + Math.floor(x / SIDE));
       return tile ? tile[(y % SIDE) * SIDE + x % SIDE] : 0;
@@ -139,7 +185,7 @@
           let offset = (y % SIDE) * SIDE + x % SIDE;
           for (; x < end; x++, offset++) {
             const p = row + x;
-            if (!this.#edit[p] || this.#protect[p] || (tile?.[offset] ?? 0) === value) continue;
+            if ((this.#edit && !this.#edit[p]) || this.#protect[p] || (tile?.[offset] ?? 0) === value) continue;
             if (!this.#pending.has(key)) {
               this.#pending.set(key, tile);
               tile = tile ? tile.slice() : new Uint32Array(CELLS);
@@ -179,6 +225,8 @@
         }
       }
       if (!command.size) return false;
+      // A paint layer's edits already live in the document layer history.
+      if (!this.#edit) return true;
       while (this.#commands.length > this.#cursor) this.#cost -= this.#commands.pop().size;
       this.#commands.push(command);
       this.#cost += command.size;
@@ -210,7 +258,7 @@
     }
 
     reference(box, guide) {
-      if (!this.hasInk) return null;
+      if (!this.#edit || !this.hasInk) return null;
       const { width, height } = guide;
       const result = typeof ImageData === 'function' ? new ImageData(width, height) :
         { width, height, data: new Uint8ClampedArray(width * height * 4) };

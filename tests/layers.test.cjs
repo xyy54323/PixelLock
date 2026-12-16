@@ -7,13 +7,57 @@ require('../js/smart-mask.js')
 const Raster = require('../js/move-raster.js')
 
 globalThis.ImageData = class {
-  constructor(data,width,height) {Object.assign(this,{data,width,height})}
+  constructor(data,width,height) {
+    if (height===undefined) [data,width,height] = [new Uint8ClampedArray(data*width*4),data,width]
+    Object.assign(this,{data,width,height})
+  }
 }
 function base(width,height) {
   const data = new Uint8ClampedArray(width*height*4)
   for (let i=0;i<data.length;i+=4) data.set([12,23,34,255],i)
   return new ImageData(data,width,height)
 }
+
+test('a new paint layer has no footprint, and undo restores the live edit and layer order',() => {
+  const original=base(3,4), stack=new Stack(original)
+  const edit=stack.live
+  const frozen={...edit,part:Raster.cut(original,new Uint8Array(12).fill(1))}
+  const a=stack.newPaint(frozen)
+  assert.equal(stack.live.removed,true)
+  assert.notEqual(stack.items[0].id,stack.live.id)
+  assert.equal(stack.selected,a.id)
+  assert.equal(Stack.render(original,[a]),original)
+  assert.equal(Stack.inspect(original,original,[a]).selected,0)
+  const b=stack.newPaint()
+  assert.notEqual(a.name,b.name)
+  assert.ok(stack.step(true) && stack.step(true))
+  assert.equal(stack.items.length,0)
+  assert.equal(stack.live,edit)
+  assert.ok(stack.step(false))
+  assert.equal(stack.selected,a.id)
+})
+
+test('stroke previews match the final stack through layers above, clipped crops, opacity and erasing',() => {
+  const orig=base(6,5)
+  const ink=Stack.make('paint','ink',null,{opacity:65})
+  const patch=(x,y,w,h,rgba) => {
+    const part={x,y,width:w,height:h,mask:new Uint8Array(w*h).fill(1),data:new Uint8ClampedArray(w*h*4)}
+    for (let i=0;i<w*h;i++) part.data.set(rgba,i*4)
+    return part
+  }
+  const under=Stack.make('object','under',patch(0,0,4,4,[20,180,42,255]))
+  const over=Stack.make('ai','over',patch(3,3,3,2,[255,190,60,255]),{opacity:40})
+  const stack=new Stack(orig,[under,ink,over])
+  const part=patch(2,2,3,2,[110,180,220,255])
+  part.mask[1]=0
+  const preview=stack.previewPaint(ink,part)
+  const full=Stack.render(orig,[under,{...ink,part},over])
+  for (let y=0;y<2;y++) {
+    const i=((y+2)*6+2)*4
+    assert.deepEqual(preview.data.slice(y*12,y*12+12),full.data.slice(i,i+12))
+  }
+  assert.equal(ink.part,null)
+})
 
 test('translate through a protected target, verify both footprints and reject a stray edit',() => {
   const image = base(6,2)
