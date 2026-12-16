@@ -2,6 +2,11 @@
 
 公开仓库为 [xyy54323/PixelLock](https://github.com/xyy54323/PixelLock)。使用说明见 [README.md](README.md)。
 
+## 2026-12-16 · Windows 和 Android 1.4.0 正式版
+
+- [v1.4.0 发布页](https://github.com/xyy54323/PixelLock/releases/tag/v1.4.0) 统一提供 `PixelLock-Setup-1.4.0.exe`、`PixelLock-Android-1.4.0.apk` 和 [SHA-256 校验文件](https://github.com/xyy54323/PixelLock/releases/download/v1.4.0/PixelLock-1.4.0-SHA256SUMS.txt)。README 顶部按钮、SVG 版本号和安装表格均指向双端正式版。旧版保留在历史发布页。
+- Windows x64 安装包来自 `8db1c43`，包含本地智能选择模型，未做数字签名。Android 安装包来自 `512f8a6`，versionCode 10，签名证书与 1.1.8 相同。Android 仍用涂抹或矩形框选，仅接入用户配置的图片 API。两端安装包的 SHA-256 与下方构建记录一致。
+
 ## 2026-12-16 · Android 1.4.0 图层与智能移动
 
 ### 触屏编辑
@@ -13,7 +18,7 @@
 
 ### 打包与验证
 
-- `dist/PixelLock-Android-1.4.0.apk`，versionCode 10，SHA-256 为 `352F38EDE342D9C09D74DB6039A0C682BEFECF35AFEAED762B8B47704429FD91`。APK v2、v3 验签通过，证书与 1.1.8 一致。27 项打包资源与源码逐项核对通过。公开下载仍为 v1.1.9 发布页的 Android 1.1.8。
+- `dist/PixelLock-Android-1.4.0.apk`，versionCode 10，SHA-256 为 `352F38EDE342D9C09D74DB6039A0C682BEFECF35AFEAED762B8B47704429FD91`。APK v2、v3 验签通过，证书与 1.1.8 一致。27 项打包资源与源码逐项核对通过。
 - `npm run test:mobile` 使用 APK 内资源和模拟原生桥验证触屏手势、横竖屏、透明图导入、图层绘制、重绘冻结、预览缓存、保护区与范围外像素、两种接口格式和 PNG 导出。`npm test` 的 145 项测试及 `test:desktop`、`test:smart`、`test:layers` 均通过。未调用在线模型，未验证真实生成质量。ADB 未检测到手机，尚未覆盖安装或做本版真机验证。
 
 ## 2026-12-16 · Windows 1.4.0 新建透明图层、移动撤销与通用提示词
@@ -38,7 +43,7 @@
 
 - `npm test` 145 项通过，`npm run test:layers`、`npm run test:smart`、`npm run test:desktop` 和 `npm run test:mobile` 均通过。打包版在 944 × 620 窗口复测了真实 SAM、移动历史、预览复用、图层绘制和导出。对很小的变换框，先放大到 100% 再测试缩放手柄。内置小船平移后 2,968 个像素保持不变，范围外变化为 0。
 - README 的星光图来自实际绘画操作。测试使用隔离的模拟生成响应，并验证 Codex 及两种 API 请求的文本。未再次调用在线模型，未对新版提示词进行在线画质评估。
-- Windows x64 未签名安装包 `dist/PixelLock-Setup-1.4.0.exe` 的 SHA-256 为 `4CCA8D0BB36CBC1CD1840F2F0FDD786DD58FE85CC89FB28223F4493B8175C0E6`。已核对打包源码、模型和许可证。此次未发布 GitHub Release，未更新 Android 安装包。
+- Windows x64 未签名安装包 `dist/PixelLock-Setup-1.4.0.exe` 的 SHA-256 为 `4CCA8D0BB36CBC1CD1840F2F0FDD786DD58FE85CC89FB28223F4493B8175C0E6`。已核对打包源码、模型和许可证。
 
 ## 2026-12-15 · Windows 1.3.1 智能移动一次处理原位和新位置
 

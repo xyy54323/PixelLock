@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/xyy54323/PixelLock/releases/download/v1.1.9/PixelLock-Setup-1.1.9.exe"><img src="docs/images/windows.svg" width="164" alt="下载 Windows 64 位安装包 1.1.9"></a>
+  <a href="https://github.com/xyy54323/PixelLock/releases/download/v1.4.0/PixelLock-Setup-1.4.0.exe"><img src="docs/images/windows.svg" width="164" alt="下载 Windows 64 位安装包 1.4.0"></a>
   &nbsp;
-  <a href="https://github.com/xyy54323/PixelLock/releases/download/v1.1.9/PixelLock-Android-1.1.8.apk"><img src="docs/images/android.svg" width="164" alt="下载 Android 8.0 及以上版本 APK 1.1.8"></a>
+  <a href="https://github.com/xyy54323/PixelLock/releases/download/v1.4.0/PixelLock-Android-1.4.0.apk"><img src="docs/images/android.svg" width="164" alt="下载 Android 8.0 及以上版本 APK 1.4.0"></a>
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 
 ### 粗圈物体，自动选中轮廓
 
-**Windows 1.4.0 源码预览**　点左侧「框选」，在右侧「选区与蒙版」中选择画法。线圈和线条在本机识别物体，无需联网或 API 密钥。上方的 1.1.9 安装包仅提供矩形框选，尚未包含智能移动和图层。
+**Windows**　点左侧「框选」，在右侧「选区与蒙版」中选择画法。线圈和线条在本机识别物体，无需联网或 API 密钥。Android 可用画笔涂抹或矩形框选。
 
 | 画法 | 操作 |
 | --- | --- |
@@ -167,8 +167,10 @@
 
 | 平台 | 安装 | 可用的编辑方式 |
 | --- | --- | --- |
-| Windows 64 位 | [下载安装程序 1.1.9](https://github.com/xyy54323/PixelLock/releases/download/v1.1.9/PixelLock-Setup-1.1.9.exe)，运行后选择安装位置 | 本机 Codex、兼容图片编辑的 API、离线导入已有生成图 |
-| Android 8.0 及以上 | [下载 APK 1.1.8](https://github.com/xyy54323/PixelLock/releases/download/v1.1.9/PixelLock-Android-1.1.8.apk)，在手机上打开安装 | 兼容图片编辑的 API |
+| Windows 64 位 | [下载安装程序 1.4.0](https://github.com/xyy54323/PixelLock/releases/download/v1.4.0/PixelLock-Setup-1.4.0.exe)，运行后选择安装位置 | 本机 Codex、兼容图片编辑的 API、离线导入已有生成图 |
+| Android 8.0 及以上 | [下载 APK 1.4.0](https://github.com/xyy54323/PixelLock/releases/download/v1.4.0/PixelLock-Android-1.4.0.apk)，在手机上打开安装 | 兼容图片编辑的 API |
+
+升级前请先保存正在编辑的图片并退出叠像。两个安装包均可用 [SHA-256 校验文件](https://github.com/xyy54323/PixelLock/releases/download/v1.4.0/PixelLock-1.4.0-SHA256SUMS.txt) 核对。
 
 1. **连接模型**　电脑点左下角「设置」→「API 设置」，手机点顶部「API」。填写接口地址和密钥，点「获取模型」或手动输入图像编辑模型名，再点「保存并使用」。Windows 用户也可在「AI 生成」里选择本机 Codex，或导入已有的生成图离线合成。
 2. **圈出要改的部分**　打开图片，用「修改」涂抹或「框选」画出绿色区域。选区外自动保留。想在选区内保留文字、人脸等细节，用「保护」把它们标蓝。
@@ -177,9 +179,7 @@
 
 想接着改下一处，先点 **「继续编辑」**。当前合成图会成为下一轮的原图，原来的选区会清空。直接再次生成则会从本轮原图重试。
 
-### Android 1.4.0 源码预览
-
-上方的 APK 1.1.8 尚未包含以下功能。
+### 在 Android 上绘画和移动物体
 
 - **在图层上画画**　点顶部「图层」→「新建图层」，选好颜色和画笔就能画。橡皮只擦当前层。点「完成绘画」后可以移动笔迹、调整不透明度，或添加手机里的照片。保存 PNG 时会合并所有可见图层。
 - **移动物体**　沿物体涂抹或框选，点底部「移动」。单指拖动物体，拖四角缩放，拖上方圆点旋转。双指可以缩放和平移画布。点「AI 修补并应用」，检查提示词并确认生成，图片 API 会一起处理原位置的背景和新位置的光影。
